@@ -173,6 +173,8 @@ export async function adminReply(from: string, msg: { id: string; text?: string 
     const r = await db.customRequest.findUnique({ where: { id: declineId }, select: { ref: true } });
     return r && (await cancelCustomRequest(declineId)) ? `Order no. ${r.ref} has been cancelled and the customer has been informed.` : "That request is already closed.";
   }
+  // A price is typed, never a button: any other tap (an admin's phone may be a customer's, tapping Not for me) is not ours.
+  if (msg.payload) return undefined;
   // Which request: the one whose message this replies to, else the typed ref, else the only one waiting.
   const quoted = msg.contextId
     ? await db.notificationOutbox.findFirst({ where: { providerMessageId: msg.contextId, customRequestId: { not: null } }, select: { customRequestId: true } })

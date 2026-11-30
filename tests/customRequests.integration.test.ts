@@ -163,6 +163,15 @@ describe.skipIf(!url)('custom requests priced by the admin on isolated PostgreSQ
     expect((await rows(mine.id)).some(x => textOf(x).includes('says:'))).toBe(false);
     expect((await reload(mine.id)).status).toBe('awaiting_quote');
   });
+  it("an admin who is also the customer taps Not for me on their quote: declined, not taken for a price", async () => {
+    const r = await asked({ phone: '9000000001' });
+    expect((await adminQuote(r.id, 120000)).ok).toBe(true);
+    await db.notificationOutbox.updateMany({ where: { dedupeKey: `cr:${r.id}:quote:${ADMIN}` }, data: { status: 'sent', providerMessageId: `wamid.quote.${r.ref}` } });
+    // WhatsApp sends a button tap as a reply to the message the button is on.
+    await handleInbound({ id: 'wamid.self.nfm', from: ADMIN, text: 'Not for me', payload: `cq_decline:${r.id}`, contextId: `wamid.quote.${r.ref}` });
+    expect((await reload(r.id)).status).toBe('declined');
+    expect(await db.notificationOutbox.count({ where: { dedupeKey: `wa-reply:wamid.self.nfm:${ADMIN}` } })).toBe(0);
+  });
   it('any other customer text goes to the admins', async () => {
     const r = await asked();
     await handleInbound({ id: 'wamid.haggle', from: CUSTOMER, text: 'can you do 1500?' });
