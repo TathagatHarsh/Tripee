@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LocationSheet } from "@/components/shop/LocationSheet";
 import type { CatalogSnapshot } from "@/lib/catalogSnapshot";
-import { CUSTOM_SIZES_KG } from "@/lib/customRules";
-import { deliveryChoices } from "@/lib/deliveryRules";
+import { shrink } from "@/components/shop/CustomEnquiry";
+import { CUSTOM_SIZES_KG, customDeliveryDays } from "@/lib/customRules";
 import type { LocatedAddress } from "@/lib/location";
 import { sBtn, sField } from "@/lib/shopUi";
 
@@ -63,8 +63,8 @@ function Sheet({ catalog, closedDays, preset, title = "Your own cake design", on
   const [problem, setProblem] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [dueWindow, setDueWindow] = useState("");
-  // Custom cakes need the longer lead time: the picker only offers windows the server will accept.
-  const days = useMemo(() => deliveryChoices(new Date(), "custom", catalog.deliveryRules, new Set(closedDays)).days, [catalog.deliveryRules, closedDays]);
+  // Custom cakes need the longer lead time, and time to be priced: the picker only offers windows the server will accept.
+  const days = useMemo(() => customDeliveryDays(new Date(), catalog.deliveryRules, new Set(closedDays)), [catalog.deliveryRules, closedDays]);
   const pickedDay = days.find((d) => d.date === dueDate);
   const [busy, setBusy] = useState(false);
   const [ref, setRef] = useState<string | null>(null);
@@ -92,8 +92,9 @@ function Sheet({ catalog, closedDays, preset, title = "Your own cake design", on
     setBusy(true);
     try {
       // The gallery photo is one of our own files, so the request carries it like an upload.
-      const blob = photo ? photo.file : await fetch(preset!.src).then((r) => (r.ok ? r.blob() : Promise.reject(r.status)));
-      body.set("photo", blob, "cake.webp");
+      // A phone photo is often over the upload limit: send it as a 1600px JPEG.
+      const blob = photo ? await shrink(photo.file) : await fetch(preset!.src).then((r) => (r.ok ? r.blob() : Promise.reject(r.status)));
+      body.set("photo", blob, "cake");
       const res = await fetch("/api/custom-requests", { method: "POST", body });
       const json = await res.json().catch(() => ({}));
       if (res.status === 201) return setRef(json.ref);

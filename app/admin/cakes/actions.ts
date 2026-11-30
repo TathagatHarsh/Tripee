@@ -332,6 +332,8 @@ export async function createCake(
 
 /* ───────────────────────────────────────────────────────────────── update */
 
+const STALE = new Error("cake_stale");
+
 export async function saveCake(
   _prev: ActionResult | undefined,
   form: FormData,
@@ -392,29 +394,33 @@ export async function saveCake(
    * old 2 kg deleted and the new one not yet written.
    */
   const keep = new Set(variants.rows.map((v) => `${v.sizeBand}:${v.eggType}`));
+  /* The version the form was loaded at. The cake row is written only if it is
+     still that version, so two admins saving the same cake cannot silently
+     overwrite each other's grid with a stale copy. */
+  const loadedAt = new Date(Number(form.get("updatedAt")));
 
   try {
-    await db.$transaction([
-      db.cakeProduct.update({
-        where: { id },
+    await db.$transaction(async (tx) => {
+      const { count } = await tx.cakeProduct.updateMany({
+        where: { id, updatedAt: loadedAt },
         data: {
           ...rest,
           ...summary,
           primaryImageAlt: imageAlt || null,
           productionSpec: production.data as Prisma.InputJsonValue,
         },
-      }),
-      ...before.variants
-        .filter((v) => !keep.has(`${v.sizeBand}:${v.eggType}`))
-        .map((v) =>
-          db.cakeVariant.delete({
-            where: {
-              cakeId_sizeBand_eggType: { cakeId: id, sizeBand: v.sizeBand, eggType: v.eggType },
-            },
-          }),
-        ),
-      ...variants.rows.map((v) =>
-        db.cakeVariant.upsert({
+      });
+      if (count === 0) throw STALE;
+      await tx.cakeVariant.deleteMany({
+        where: {
+          cakeId: id,
+          OR: before.variants
+            .filter((v) => !keep.has(`${v.sizeBand}:${v.eggType}`))
+            .map((v) => ({ sizeBand: v.sizeBand, eggType: v.eggType })),
+        },
+      });
+      for (const v of variants.rows) {
+        await tx.cakeVariant.upsert({
           where: {
             cakeId_sizeBand_eggType: { cakeId: id, sizeBand: v.sizeBand, eggType: v.eggType },
           },
@@ -426,10 +432,13 @@ export async function saveCake(
             isAvailable: v.isAvailable,
           },
           update: { pricePaise: v.price, isAvailable: v.isAvailable },
-        }),
-      ),
-    ]);
+        });
+      }
+    });
   } catch (e) {
+    if (e === STALE) {
+      return { ok: false, message: "This cake changed since you opened it — reload the page and make your edit again." };
+    }
     if (slugTaken(e)) {
       return { ok: false, message: "Another cake already uses that web address." };
     }

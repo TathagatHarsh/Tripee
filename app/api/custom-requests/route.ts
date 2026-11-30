@@ -4,7 +4,7 @@ import { createCustomRequest } from "@/lib/customRequests";
 import { CustomRequestInput } from "@/lib/customRules";
 import { log } from "@/lib/log";
 import { paymentCheckoutAvailable } from "@/lib/razorpay";
-import { ACCEPTED_TYPES, hasImageStore, MAX_UPLOAD_BYTES } from "@/lib/storage";
+import { ACCEPTED_TYPES, hasImageStore, ImageError, MAX_UPLOAD_BYTES } from "@/lib/storage";
 import { indianMobile, whatsappConfigured } from "@/lib/whatsapp";
 
 const fail = (error: string, status: number, extra: object = {}) => Response.json({ error, ...extra }, { status });
@@ -43,12 +43,15 @@ export async function POST(req: Request) {
 
   const check = await checkCustomRequest(input);
   if (!check.ok) return fail(check.message, 422, { fieldErrors: { [check.field]: [check.message] } });
-  const { dueDate: _d, dueWindow: _w, ...rest } = input;
+  const { dueDate, dueWindow, ...rest } = input;
+  void dueDate; void dueWindow; // stored as dueAt
 
   try {
     const { ref } = await createCustomRequest({ ...rest, dueAt: check.dueAt.toISOString() }, Buffer.from(await photo.arrayBuffer()));
     return Response.json({ ref }, { status: 201 });
   } catch (error) {
+    // A photo we can't read (corrupt, or a type that only claimed to be an image): its message is safe to show.
+    if (error instanceof ImageError) return fail(error.message, 415, { fieldErrors: { photo: [error.message] } });
     log("error", "custom_request_failed", { error: error instanceof Error ? error.message : String(error) });
     return fail("We couldn't send your request. Please try again.", 500);
   }

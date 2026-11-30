@@ -15,13 +15,18 @@ export function CustomerAssignmentStatus({ orderRef }: { orderRef: string }) {
           `/api/orders/${encodeURIComponent(orderRef)}/assignment`,
           { signal: controller.signal },
         );
-        if (r.ok) setState(await r.json());
+        if (r.ok) {
+          const next = await r.json();
+          setState(next);
+          // A delivered or cancelled order will not change again: stop asking.
+          if (next.status === "delivered" || next.status === "cancelled") clearInterval(timer);
+        }
       } catch {
         /* Existing tracking link remains available. */
       }
     }
-    void refresh();
     const timer = setInterval(() => void refresh(), 5000);
+    void refresh();
     return () => {
       controller.abort();
       clearInterval(timer);

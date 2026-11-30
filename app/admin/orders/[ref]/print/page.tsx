@@ -6,7 +6,7 @@ import type { Metadata } from "next";
 import { hasDatabase, NO_DATABASE_MESSAGE } from "@/lib/db";
 import { FSSAI_LICENCE, renderSpecSheet } from "@/lib/docket";
 import { formatINR, formatIST } from "@/lib/format";
-import { STATUS_LABEL } from "@/lib/orders";
+import { dueAt as orderDueAt, STATUS_LABEL } from "@/lib/orders";
 import { getOrderDetail } from "../data";
 import { PrintButton } from "./PrintButton";
 
@@ -69,7 +69,7 @@ export default async function OrderDocket({
   if (!detail) notFound();
 
   const { order, catalog, config } = detail;
-  const dueAt = new Date(order.createdAt.getTime() + order.leadHours * 3600_000);
+  const dueAt = orderDueAt(order);
 
   return (
     <article className="mx-auto flex max-w-3xl flex-col gap-6 font-mono">
@@ -102,9 +102,8 @@ export default async function OrderDocket({
       <Block title="Delivery">
         <Line k="Slot" v={order.deliverySlot} />
         <Line k="Placed" v={formatIST(order.createdAt)} />
-        {/* Derived from the slot's lead time, the same arithmetic the order
-            detail page shows as "Due" — there is no separate stored date. */}
-        <Line k="Due by" v={`${formatIST(dueAt)} (lead ${order.leadHours}h)`} />
+        {/* The shared dueAt(), the same "Due" the detail page and kitchen board show. */}
+        <Line k="Due by" v={formatIST(dueAt)} />
         <Line k="Pincode" v={order.pincode ?? "Not set"} />
         <Line k="Serves" v={`${order.servesMin}–${order.servesMax}`} />
       </Block>

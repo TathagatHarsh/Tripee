@@ -14,9 +14,13 @@ export async function recoverPayment(paymentId: string) {
   const payment = await fetchPayment(paymentId);
   if (!payment || payment.id !== paymentId) throw new Error("Payment verification unavailable");
   if (payment.status !== "captured" || payment.amount_refunded !== 0 || payment.currency !== "INR") return;
-  const gatewayOrder = z.object({ id: z.string(), receipt: z.string(), amount: z.number(), currency: z.string() }).parse(await gatewayGet(`/orders/${encodeURIComponent(payment.order_id)}`));
+  // A payment link, QR or dashboard charge has no order (or no receipt) of ours: not ours to place or refund,
+  // and throwing would make Razorpay retry it until it disables the webhook for every order.
+  if (!payment.order_id) return void log("warn", "payment_not_from_checkout", { paymentId });
+  const gatewayOrder = z.object({ id: z.string(), receipt: z.string().nullish(), amount: z.number(), currency: z.string() }).parse(await gatewayGet(`/orders/${encodeURIComponent(payment.order_id)}`));
   if (gatewayOrder.id !== payment.order_id || gatewayOrder.amount !== payment.amount || gatewayOrder.currency !== "INR") throw new Error("Payment order mismatch");
   const proof = { razorpayOrderId: payment.order_id, razorpayPaymentId: payment.id, razorpaySignature: "" };
+  if (!gatewayOrder.receipt) return void log("warn", "payment_not_from_checkout", { paymentId });
   if (gatewayOrder.receipt.startsWith("custom:")) {
     const result = await payCustomRequest(gatewayOrder.receipt.slice("custom:".length), proof);
     // The receipt proves this Razorpay order was made for that quote, so a payment it can't use
@@ -29,7 +33,8 @@ export async function recoverPayment(paymentId: string) {
     return;
   }
   const recovery = await db.paymentRecovery.findUnique({ where: { id: gatewayOrder.receipt } });
-  if (!recovery) throw new Error("Payment has no saved checkout; manual reconciliation required");
+  // Intents save this row before Razorpay's order exists, so a receipt without one was not made here.
+  if (!recovery) return void log("warn", "payment_not_from_checkout", { paymentId, receipt: gatewayOrder.receipt });
   // Covers a process dying after Razorpay creates the order but before its ID is saved.
   await db.checkoutAttempt.upsert({ where: { id: recovery.id }, update: {}, create: {
     id: recovery.id, payloadHash: recovery.payloadHash, expiresAt: new Date(Date.now() + 30 * 86400000),
@@ -60,7 +65,10 @@ export async function recoverPayment(paymentId: string) {
 }
 
 export async function reconcilePayments() {
-  const pending = await db.paymentRecovery.findMany({ where: { status: "pending", nextCheckAt: { lte: new Date() } }, take: 1, orderBy: { nextCheckAt: "asc" } });
+  // Checkouts nobody paid would otherwise stay in the queue forever and starve the ones that need checking.
+  // A late payment on one still arrives by webhook, which recovers it whatever this status says.
+  await db.paymentRecovery.updateMany({ where: { status: "pending", createdAt: { lt: new Date(Date.now() - 3 * 86400000) } }, data: { status: "abandoned" } });
+  const pending = await db.paymentRecovery.findMany({ where: { status: "pending", nextCheckAt: { lte: new Date() } }, take: 10, orderBy: { nextCheckAt: "asc" } });
   for (const recovery of pending) {
     const claimed = await db.paymentRecovery.updateMany({ where: { id: recovery.id, nextCheckAt: recovery.nextCheckAt }, data: { nextCheckAt: new Date(Date.now() + 5 * 60_000) } });
     if (!claimed.count) continue;

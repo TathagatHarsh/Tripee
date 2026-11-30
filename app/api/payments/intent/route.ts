@@ -93,6 +93,9 @@ export async function POST(req: Request) {
       create: { id: body.idempotencyKey, request: asJson(body), payloadHash: hash, userId: viewer?.profile.id ?? null },
     });
     if (recovery.payloadHash !== hash) return conflict();
+    // Same basket, but the quoted totals may be newer (a re-quote after a price change):
+    // the webhook replays this body, so it must carry the totals this payment is for.
+    await db.paymentRecovery.update({ where: { id: body.idempotencyKey }, data: { request: asJson(body) } });
     intent = await openPaymentIntent(body.idempotencyKey, hash, review.totalPaise);
   } catch (error) {
     log("error", "payment_intent_failed", { traceId, error: String(error) });

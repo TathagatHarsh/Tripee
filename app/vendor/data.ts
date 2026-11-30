@@ -179,7 +179,6 @@ export async function vendorHistory(
                 OR: [
                   { dueAt: range },
                   { dueAt: null, requestedFor: range },
-                  { dueAt: null, requestedFor: null },
                 ],
               },
             }
@@ -212,7 +211,8 @@ export async function vendorHistory(
 
 export async function vendorOrder(vendorId: string, ref: string) {
   const assignment = await db.vendorOrder.findFirst({
-    where: { vendorId, offeredAt: { not: null }, order: { ref } },
+    // Declined, expired or withdrawn offers keep no access to the customer's address and pin.
+    where: { vendorId, assignmentStatus: { in: ["OFFERED", "ACCEPTED"] }, order: { ref } },
     orderBy: { assignedAt: "desc" },
     select: {
       id: true,

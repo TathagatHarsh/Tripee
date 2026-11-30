@@ -162,22 +162,14 @@ const loadAvailable = unstable_cache(
 
 export async function listCakes(): Promise<CakeProductView[]> {
   if (!hasDatabase()) return [];
-  try {
-    return await loadAvailable();
-  } catch (e) {
-    /*
-     * Logged and answered with an empty shelf rather than an exception.
-     *
-     * The catalogue fails closed in production because serving the shipped
-     * defaults would *mis-price* a sale. This cannot: an empty list sells
-     * nothing at all, which is a visibly broken shop rather than a quietly
-     * wrong one, and it keeps a database blip off the homepage as a stack
-     * trace. The price paths refuse separately — see `reviewBasket`, which
-     * cannot quote a cake it did not find.
-     */
-    console.error("cakes_read_failed", e);
-    return [];
-  }
+  /*
+   * A failed read throws. An empty shelf used to stand in for it, which 404'd
+   * every cake page and let the sitemap cache a shop with no cakes for an hour;
+   * the error boundary answering "try again" is the honest page. The basket
+   * reads (`cakesBySlug`) keep their soft answer — they refuse to quote a cake
+   * they did not find, which is already safe.
+   */
+  return loadAvailable();
 }
 
 /** One cake by its address, or nothing. Withdrawn cakes are nothing. */
@@ -198,7 +190,10 @@ export async function cakesBySlug(
   slugs: readonly string[],
 ): Promise<Map<string, CakeProductView>> {
   const wanted = new Set(slugs);
-  const all = await listCakes();
+  const all = await listCakes().catch((e) => {
+    console.error("cakes_read_failed", e);
+    return [] as CakeProductView[];
+  });
   return new Map(all.filter((c) => wanted.has(c.slug)).map((c) => [c.slug, c]));
 }
 

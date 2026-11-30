@@ -281,6 +281,12 @@ describe("what a cake offers", () => {
     expect(fromPricePaise(cake)).toBeNull();
   });
 
+  it("treats a cake with no production spec as having nothing on sale", () => {
+    const cake = fourSizes({ productionSpec: null });
+    expect(sellable(cake)).toEqual([]);
+    expect(isBuyable(cake)).toBe(false);
+  });
+
   it("answers the card's two questions", () => {
     /* §7: the badge is gone, and this is what may replace it — only where the
        bakery has actually configured both. */

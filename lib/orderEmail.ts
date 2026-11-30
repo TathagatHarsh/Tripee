@@ -35,7 +35,7 @@ export interface RenderedEmail {
 }
 
 export function emailConfigured(): boolean {
-  return Boolean(process.env.RESEND_API_KEY);
+  return Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
 }
 
 const escapeHtml = (s: string) =>

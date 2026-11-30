@@ -47,7 +47,7 @@ export default async function NotFound() {
   const [bakery, catalog, cakes] = await Promise.all([
     getBakeryInfo(),
     tryCatalogSnapshot(),
-    listCakes(),
+    listCakes().catch(() => []), // the 404 page must render even when the catalogue read fails
   ]);
   /* Featured first, so the four a visitor lands on are the four the bakery
      would have picked. Empty when there is no catalogue to price them from, or

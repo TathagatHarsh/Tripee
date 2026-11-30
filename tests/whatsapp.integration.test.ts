@@ -293,7 +293,7 @@ describe.skipIf(!url)('WhatsApp messages for every order step on isolated Postgr
     });
   });
   it('queues the confirmation email when a pickup order is confirmed', async () => {
-    vi.stubEnv('RESEND_API_KEY', 're_test');
+    vi.stubEnv('RESEND_API_KEY', 're_test'); vi.stubEnv('EMAIL_FROM', 'orders@example.com');
     const { order } = await fixture(true, 1);
     await db.order.update({ where: { id: order.id }, data: { status: 'draft', fulfillmentMethod: 'pickup', customerEmail: 'asha@example.com' } });
     expect(await applyStatusTransition(order.ref, 'confirmed', null)).toBe(true);
@@ -301,7 +301,7 @@ describe.skipIf(!url)('WhatsApp messages for every order step on isolated Postgr
     expect(rows).toMatchObject([{ destination: 'asha@example.com', dedupeKey: `email:order:${order.id}:confirmed` }]);
   });
   it('retires an unsent confirmation email when the order is cancelled', async () => {
-    vi.stubEnv('RESEND_API_KEY', 're_test');
+    vi.stubEnv('RESEND_API_KEY', 're_test'); vi.stubEnv('EMAIL_FROM', 'orders@example.com');
     const { order } = await fixture(true, 1);
     await db.order.update({ where: { id: order.id }, data: { status: 'draft', fulfillmentMethod: 'pickup', customerEmail: 'asha@example.com' } });
     await applyStatusTransition(order.ref, 'confirmed', null);

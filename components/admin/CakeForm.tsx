@@ -131,6 +131,7 @@ export function CakeForm({ cake }: { cake?: CakeProductView }) {
 
       <form action={submit} onChange={() => setDirty(true)} className="flex flex-col">
         {cake && <input type="hidden" name="id" value={cake.id} />}
+        {cake && <input type="hidden" name="updatedAt" value={cake.updatedAt} />}
 
         <FormSection
           title="On the shelf"

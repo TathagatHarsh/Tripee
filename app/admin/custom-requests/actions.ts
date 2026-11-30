@@ -38,9 +38,10 @@ export async function newQuoteAction(_prev: QuoteActionResult | undefined, formD
   const file = photo instanceof File && photo.size > 0 ? photo : null;
   if (file && file.size > MAX_UPLOAD_BYTES) return { ok: false, message: "That photo is too large (4MB at most)." };
   if (file && !(ACCEPTED_TYPES as readonly string[]).includes(file.type)) return { ok: false, message: "Use a JPEG, PNG or WebP photo." };
-  const check = await checkCustomRequest(parsed.data);
+  const check = await checkCustomRequest(parsed.data, { quotedNow: true });
   if (!check.ok) return { ok: false, message: check.message };
-  const { dueDate: _d, dueWindow: _w, ...rest } = parsed.data;
+  const { dueDate, dueWindow, ...rest } = parsed.data;
+  void dueDate; void dueWindow; // stored as dueAt
   try {
     const res = await createAdminQuote({ ...rest, dueAt: check.dueAt.toISOString() }, file && Buffer.from(await file.arrayBuffer()), totalFrom(formData));
     revalidatePath("/admin/custom-requests");

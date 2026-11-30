@@ -16,6 +16,7 @@ import { recoverPayment } from '../lib/paymentRecovery';
 import { durableRefund } from '../lib/refunds';
 import { POST as openQuoteIntent } from '../app/api/custom-requests/[token]/intent/route';
 import { POST as payQuote } from '../app/api/custom-requests/[token]/pay/route';
+import { GET as openPaidOrder } from '../app/c/[token]/order/route';
 import { handleInbound } from '../lib/whatsappInbound';
 import { markDeliveryFailed } from '../lib/whatsappEvents';
 const url = process.env.ASSIGNMENT_TEST_DATABASE_URL;
@@ -525,6 +526,22 @@ describe.skipIf(!url)('paying a custom quote on isolated PostgreSQL', () => {
     const { orderRef } = await res.json();
     expect(await db.order.findUnique({ where: { razorpayPaymentId: proof.razorpayPaymentId }, select: { ref: true } })).toEqual({ ref: orderRef });
     expect((await call(openQuoteIntent, request.token)).status).toBe(409); // paid: no second intent
+  });
+  it('intent is refused within 10 minutes of the quote expiring: a late UPI payment would only be refunded', async () => {
+    const { request } = await paidQuote();
+    await db.customRequest.update({ where: { id: request.id }, data: { quoteExpiresAt: new Date(Date.now() + 5 * 60_000) } });
+    const res = await call(openQuoteIntent, request.token);
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toMatch(/expires in a few minutes/);
+  });
+  it('the order link opens a paid quote\'s order from any browser holding the token', async () => {
+    const { request, proof } = await paidQuote();
+    // redirect() throws; its digest carries the target.
+    const go = (token: string) => openPaidOrder(new Request('http://localhost/'), { params: Promise.resolve({ token }) }).then(() => '', (e: { digest?: string }) => String(e.digest));
+    expect(await go(request.token)).toContain(`;/c/${request.token};`); // not paid yet: back to the quote
+    const paid = await payCustomRequest(request.id, proof);
+    if (paid.kind !== 'paid') throw new Error('not paid');
+    expect(await go(request.token)).toContain(`;/orders/${paid.orderRef};`);
   });
   /** Another payment captured on the same Razorpay order (a second tab, a late UPI authorisation). */
   const secondPayment = (proof: { razorpayOrderId: string; razorpayPaymentId: string }) => {

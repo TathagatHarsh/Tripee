@@ -61,6 +61,8 @@ export async function generateMetadata({
       )
     : null;
 
+  // A cake with no photo still shares as something: the site's own card image.
+  const images = [product.imageUrl ?? "/brand/logo.webp"];
   return {
     alternates: { canonical: `/cakes/${product.slug}` },
     title: price
@@ -70,10 +72,16 @@ export async function generateMetadata({
     openGraph: {
       title: `${product.name} · MakeYourCakes`,
       description: product.description,
-      ...(product.imageUrl ? { images: [{ url: product.imageUrl }] } : {}),
+      images,
       type: "website",
       siteName: "MakeYourCakes",
       url: `/cakes/${product.slug}`,
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: `${product.name} · MakeYourCakes`,
+      description: product.description,
+      images,
     },
   };
 }

@@ -57,7 +57,7 @@ describe("payWithRazorpay", () => {
       order_id: "order_A",
       amount: 124900,
       currency: "INR",
-      name: "MakeMyCake",
+      name: "MakeYourCakes",
       prefill: { name: "Asha", contact: "+919876543210", email: "asha@example.com" },
     });
   });

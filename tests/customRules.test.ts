@@ -1,7 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { adminReplyBy, canMoveCustom, newCustomRef, newCustomToken, parseQuoteReply, quoteExpiresAt } from "@/lib/customRules";
+import { DEFAULT_DELIVERY_RULES } from "@/lib/deliveryRules";
+import { adminReplyBy, canMoveCustom, customDeliveryDays, earliestCustomDue, newCustomRef, newCustomToken, parseQuoteReply, quoteExpiresAt } from "@/lib/customRules";
 
 describe("customRules", () => {
+
+  it("offers a night request only the windows it can still be quoted and paid for", () => {
+    const now = new Date("2026-12-01T23:00:00+05:30");
+    const r = DEFAULT_DELIVERY_RULES; // 08:00–18:00, 2 h windows, 180 min to make
+    // Priced by 09:00 (an hour after opening), an hour to pay, three hours to make: due 13:00 at the earliest.
+    expect(earliestCustomDue(now, r)).toEqual(new Date("2026-12-02T13:00:00+05:30"));
+    const tomorrow = customDeliveryDays(now, r, new Set()).find((d) => d.date === "2026-12-02")!;
+    expect(tomorrow.windows.map((w) => w.label)).toEqual(["12:00–14:00", "14:00–16:00", "16:00–18:00"]);
+    // The first one offered can be quoted at the reply deadline with time left to pay.
+    expect(quoteExpiresAt(adminReplyBy(now, r.ordersFrom, r.ordersUntil), tomorrow.windows[0].end, r.customMinMinutes))
+      .toEqual(new Date("2026-12-02T11:00:00+05:30"));
+    // The admin quoting a phoned request on the spot needs only the lead time.
+    expect(customDeliveryDays(now, r, new Set(), { quotedNow: true }).find((d) => d.date === "2026-12-02")!.windows[0].label).toBe("08:00–10:00");
+  });
 
   it("parses quote replies", () => {
     expect(parseQuoteReply("1800")).toEqual({ kind: "quote", paise: 180000 });

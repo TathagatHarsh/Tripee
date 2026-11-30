@@ -385,7 +385,7 @@ describe.skipIf(!url)('paid /api/orders on isolated PostgreSQL', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
   it('queues one confirmation email for a paid delivery order with an email, and none on replay', async () => {
-    vi.stubEnv('RESEND_API_KEY', 're_test');
+    vi.stubEnv('RESEND_API_KEY', 're_test'); vi.stubEnv('EMAIL_FROM', 'orders@example.com');
     const base = basket(day(41));
     const body = { ...base, fulfillment: { ...base.fulfillment, contactEmail: 'asha@example.com' } };
     const paid = proof('email');
@@ -399,7 +399,7 @@ describe.skipIf(!url)('paid /api/orders on isolated PostgreSQL', () => {
     expect(await emails()).toHaveLength(1);
   });
   it('queues no email when the customer gave none', async () => {
-    vi.stubEnv('RESEND_API_KEY', 're_test');
+    vi.stubEnv('RESEND_API_KEY', 're_test'); vi.stubEnv('EMAIL_FROM', 'orders@example.com');
     const body = basket(day(42)); const paid = proof('noemail');
     await intent(body, paid.razorpayOrderId);
     const res = await post(placeOrder, { ...body, payment: paid });

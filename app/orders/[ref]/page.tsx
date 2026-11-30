@@ -1,3 +1,4 @@
+import { adminKitchen } from "@/lib/assignment";
 import { AssignmentRefresh } from "@/components/assignment/Refresh";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -19,7 +20,7 @@ import { formatINR, formatIST } from "@/lib/format";
 import { buildProgress, customerStatus, dueAt, PHASE } from "@/lib/orders";
 import { sBtn, sCard, sEyebrow } from "@/lib/shopUi";
 import { readGuestOrderRefs } from "@/lib/guestOrders";
-import { getOrder, type OrderOwner } from "../data";
+import { getOrder } from "../data";
 
 /**
  * One order, tracked.
@@ -82,9 +83,7 @@ export default async function TrackOrder({
    * any `try` — the ternary below is a plain expression, not a caught call.
    */
   const guestRefs = await readGuestOrderRefs();
-  const owner: OrderOwner = guestRefs.includes(ref)
-    ? { guestRefs }
-    : { userId: (await requireRole("CUSTOMER")).profile.id };
+  const guest = guestRefs.includes(ref);
 
   if (!hasDatabase()) {
     return (
@@ -96,7 +95,11 @@ export default async function TrackOrder({
     );
   }
 
-  const found = await getOrder(owner, ref);
+  /* The cookie finds guest orders only; an account order it also names (bought while
+     signed in) still needs its owner's session, asked for here. */
+  const found =
+    (guest ? await getOrder({ guestRefs }, ref) : null) ??
+    (await getOrder({ userId: (await requireRole("CUSTOMER")).profile.id }, ref));
   /*
    * Not theirs, or not a reference at all — the same answer to both, which is
    * the right one: whether MC-4471 exists is not a stranger's business. The
@@ -137,8 +140,9 @@ export default async function TrackOrder({
 
   return (
     <Shell>
-      <AssignmentRefresh/>
-      {order.fulfillmentMethod === "delivery" && !["cancelled", "delivered"].includes(order.status) && <section className="rounded-xl border border-s-line bg-s-shell p-5"><p className="font-semibold">{order.currentAssignment?.assignmentStatus === "ACCEPTED" ? "Bakery assigned ✓" : order.assignmentState === "MANUAL" ? "Order confirmed. Our main bakery is arranging your cake." : "Order confirmed. Finding the nearest available bakery…"}</p>{order.currentAssignment?.assignmentStatus === "ACCEPTED" && <p className="mt-2">Your cake is being prepared by: {order.currentAssignment.vendor.name}{order.currentAssignment.status === "ready" && " · Ready ✓"}</p>}</section>}
+      {phase === "active" && <AssignmentRefresh/>}
+      {/* Only while the order is still just confirmed: past that, the status badge below says where the cake is. */}
+      {order.fulfillmentMethod === "delivery" && order.status === "confirmed" && <section className="rounded-xl border border-s-line bg-s-shell p-5"><p className="font-semibold">{order.currentAssignment?.assignmentStatus === "ACCEPTED" ? "Bakery assigned ✓" : order.assignmentState === "MANUAL" || adminKitchen() ? "Order confirmed. Our main bakery is arranging your cake." : "Order confirmed. Finding the nearest available bakery…"}</p>{order.currentAssignment?.assignmentStatus === "ACCEPTED" && <p className="mt-2">Your cake is being prepared by: {order.currentAssignment.vendor.name}{order.currentAssignment.status === "ready" && " · Ready ✓"}</p>}</section>}
       <div className="flex flex-col gap-2">
         <span className={sEyebrow}>Order</span>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
