@@ -58,6 +58,10 @@ import { hasActivePartners } from "./data";
 export const metadata: Metadata = {
   title: "Admin — MakeYourCakes",
   robots: { index: false, follow: false },
+  /* Its own home-screen app: "Add to Home Screen" from any admin page opens /admin, not the shop.
+     A static file in public/, and *.webmanifest skips the proxy, so the browser can fetch it signed out. */
+  manifest: "/admin.webmanifest",
+  appleWebApp: { capable: true, title: "MYC Admin" },
 };
 
 /**
