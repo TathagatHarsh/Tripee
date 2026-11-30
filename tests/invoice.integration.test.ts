@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
+vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn, revalidateTag: () => {}, revalidatePath: () => {} }));
 import { db } from '../lib/db';
 import { financialYear, issueInvoice } from '../lib/invoiceNumber';
 import { applyStatusTransition } from '../lib/orderTransition';
+import { loadInvoicePdf } from '../lib/invoiceLoad';
 
 /** Invoice numbering against an isolated PostgreSQL: the counter, the idempotence, the confirm hook. */
 const url = process.env.ASSIGNMENT_TEST_DATABASE_URL;
@@ -54,5 +56,24 @@ describe.skipIf(!url)('invoice numbering on isolated PostgreSQL', () => {
     expect(o.invoiceNo).toBeNull();
     expect(await applyStatusTransition(o.ref, 'confirmed', null)).toBe(true);
     expect((await db.order.findUniqueOrThrow({ where: { id: o.id } })).invoiceNo).toMatch(/^INV\/\d{4}\/\d{5,}$/);
+  });
+  it('loadInvoicePdf honours the reader', async () => {
+    const user = await db.userProfile.create({ data: { id: `inv-user-${run}`, role: 'CUSTOMER' } });
+    const o = await order({ userId: user.id });
+    const plain = await order();
+    await db.$transaction((tx) => issueInvoice(tx, o.id, now));
+    try {
+      const sys = await loadInvoicePdf({ id: o.id }, 'system');
+      expect(sys?.filename).toMatch(/^INV-\d{4}-\d{5,}\.pdf$/);
+      expect(Buffer.from(sys!.bytes.slice(0, 5)).toString()).toBe('%PDF-');
+      expect(await loadInvoicePdf({ ref: o.ref }, { userId: user.id })).not.toBeNull();
+      expect(await loadInvoicePdf({ ref: o.ref }, { guestRefs: [o.ref] })).not.toBeNull();
+      expect(await loadInvoicePdf({ ref: o.ref }, { userId: 'someone-else' })).toBeNull();
+      expect(await loadInvoicePdf({ ref: o.ref }, { guestRefs: ['MC-OTHER'] })).toBeNull();
+      expect(await loadInvoicePdf({ id: plain.id }, 'admin')).toBeNull(); // never invoiced
+    } finally {
+      await db.order.deleteMany({ where: { userId: user.id } });
+      await db.userProfile.delete({ where: { id: user.id } });
+    }
   });
 });
