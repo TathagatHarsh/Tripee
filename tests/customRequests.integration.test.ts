@@ -72,26 +72,35 @@ describe.skipIf(!url)('custom requests priced by the admin on isolated PostgreSQ
     const all = await rows(second.id);
     expect(all.find(x => x.destination === CUSTOMER)!.payload).toMatchObject({ type: 'template', name: 'custom_quote' });
     expect(textOf(all.find(x => x.destination === CUSTOMER)!)).toContain('1,000');
-    expect(await reply('wamid.r1')).toContain(`${second.ref}: quote of ₹1,000 sent`);
+    expect(await reply('wamid.r1')).toContain(`✅ ${second.ref} (Asha · 1.5 kg Chocolate): ₹1,000 sent to the customer`);
     // The other admin is told; the one who replied isn't sent the update twice.
     expect(all.filter(x => x.dedupeKey.startsWith(`cr:${second.id}:quote:admin`)).map(x => x.destination)).toEqual([ADMIN2]);
     expect(sent).not.toHaveBeenCalled();
   });
-  it('a typed ref picks the request; with one waiting a bare price is enough', async () => {
-    // "Only one waiting" is global: close strays other suites left open in the shared scratch DB.
-    await db.customRequest.updateMany({ where: { status: { in: ['awaiting_quote', 'no_bakery'] } }, data: { status: 'cancelled' } });
+  it('a typed order number picks the request with others waiting, and the confirmation names the cake', async () => {
     const a = await asked(), b = await asked();
     await handleInbound({ id: 'wamid.r2', from: ADMIN, text: `Rs. 1,500 ${a.ref.toLowerCase()}` });
     expect(await reload(a.id)).toMatchObject({ status: 'quoted', quotePaise: 150000 });
-    await handleInbound({ id: 'wamid.r3', from: ADMIN, text: '1200' });
-    expect(await reload(b.id)).toMatchObject({ status: 'quoted', quotePaise: 120000 });
+    expect((await reload(b.id)).status).toBe('awaiting_quote');
+    expect(await reply('wamid.r2')).toContain(`✅ ${a.ref} (Asha · 1.5 kg Chocolate): ₹1,500 sent to the customer`);
   });
-  it('a bare price with several waiting asks which, naming them; nothing is quoted', async () => {
-    const a = await asked(), b = await asked();
+  it('a bare price is never guessed, even with only one waiting: the admin is asked for the order number, with each cake named', async () => {
+    // Close strays other suites left open in the shared scratch DB, so "only one waiting" is real.
+    await db.customRequest.updateMany({ where: { status: { in: ['awaiting_quote', 'no_bakery'] } }, data: { status: 'cancelled' } });
+    const a = await asked();
+    await handleInbound({ id: 'wamid.r3', from: ADMIN, text: '1200' });
+    const text = await reply('wamid.r3');
+    expect(text).toContain(`Send the order number with the price, e.g. *${a.ref} 1200*`);
+    expect(text).toContain(`${a.ref} (Asha · 1.5 kg Chocolate`);
+    expect((await reload(a.id)).status).toBe('awaiting_quote');
+    const b = await asked();
     await handleInbound({ id: 'wamid.r4', from: ADMIN, text: '1000' });
-    const text = await reply('wamid.r4');
-    expect(text).toContain('Which request? Reply to its message'); expect(text).toContain(a.ref); expect(text).toContain(b.ref);
-    expect((await reload(a.id)).status).toBe('awaiting_quote'); expect((await reload(b.id)).status).toBe('awaiting_quote');
+    expect(await reply('wamid.r4')).toContain(b.ref);
+    expect((await reload(b.id)).status).toBe('awaiting_quote');
+  });
+  it('a price for an order number that does not exist says so', async () => {
+    await handleInbound({ id: 'wamid.r4b', from: ADMIN, text: '1000 CR-NOSUCH' });
+    expect(await reply('wamid.r4b')).toContain('No custom request CR-NOSUCH');
   });
   it('a price below delivery plus ₹100 is refused with the range, and the request still waits', async () => {
     const r = await asked();
@@ -111,21 +120,42 @@ describe.skipIf(!url)('custom requests priced by the admin on isolated PostgreSQ
     expect((await rows(r.id)).filter(x => x.destination === CUSTOMER)).toHaveLength(1);
     expect(await db.notificationOutbox.count({ where: { dedupeKey: { startsWith: 'wa-reply:wamid.r7' } } })).toBe(1);
   });
-  it('Quote price: the admin is asked for that request\'s price, and the next bare number prices it, even with others waiting', async () => {
+  it('Quote price: the admin gets the exact text to send, naming the cake; a bare number after it is not guessed, a reply to it prices it', async () => {
     const first = await asked(), second = await asked();
     const tap = { id: 'wamid.qp1', from: ADMIN, text: 'Quote price', payload: `cq_quote:${second.id}` };
     await handleInbound(tap); await handleInbound(tap); // Meta redelivers: one prompt
     const prompts = (await rows(second.id)).filter(x => x.dedupeKey.startsWith('wa-reply:wamid.qp1'));
     expect(prompts.map(x => x.destination)).toEqual([ADMIN]);
-    expect(textOf(prompts[0])).toContain(`How much does the customer pay for *${second.ref}*`);
+    expect(textOf(prompts[0])).toContain(`Price *${second.ref}*: Asha · 1.5 kg Chocolate`);
+    expect(textOf(prompts[0])).toContain(`Send *${second.ref} 1800*`);
     await handleInbound({ id: 'wamid.qp2', from: ADMIN, text: '1800' });
+    expect((await reload(second.id)).status).toBe('awaiting_quote');
+    await db.notificationOutbox.update({ where: { id: prompts[0].id }, data: { status: 'sent', providerMessageId: 'wamid.prompt.qp1' } });
+    await handleInbound({ id: 'wamid.qp3', from: ADMIN, text: '1800', contextId: 'wamid.prompt.qp1' });
     expect(await reload(second.id)).toMatchObject({ status: 'quoted', quotePaise: 180000 });
     expect((await reload(first.id)).status).toBe('awaiting_quote');
-    // Once priced, the prompt no longer picks it: a bare number asks which again.
-    const third = await asked();
-    await handleInbound({ id: 'wamid.qp3', from: ADMIN, text: '1500' });
-    expect(await reply('wamid.qp3')).toContain('Which request?');
-    expect((await reload(third.id)).status).toBe('awaiting_quote');
+  });
+  it('a wrong quote is corrected with the order number until the customer opens Pay; then it is refused', async () => {
+    const r = await asked();
+    await handleInbound({ id: 'wamid.fix1', from: ADMIN, text: `${r.ref} 1800` });
+    await handleInbound({ id: 'wamid.fix2', from: ADMIN, text: `${r.ref} 1500` });
+    expect(await reload(r.id)).toMatchObject({ status: 'quoted', quotePaise: 150000 });
+    const toCustomer = (await rows(r.id)).filter(x => x.destination === CUSTOMER);
+    expect(toCustomer).toHaveLength(2);
+    expect(toCustomer[1].payload).toMatchObject({ type: 'template', name: 'custom_quote' });
+    expect(textOf(toCustomer[1])).toContain('1,500');
+    expect(await reply('wamid.fix2')).toContain(`✅ ${r.ref} (Asha · 1.5 kg Chocolate): price changed from ₹1,800 to ₹1,500`);
+    expect((await rows(r.id)).some(x => x.destination === ADMIN2 && textOf(x).includes('changed from ₹1,800 to ₹1,500'))).toBe(true);
+    // The customer opens Pay: the Razorpay order is bound to ₹1,500, so the price is final.
+    await db.checkoutAttempt.create({ data: { id: `custom:${r.id}`, payloadHash: 'test', expiresAt: new Date(Date.now() + 3600000) } });
+    try {
+      await handleInbound({ id: 'wamid.fix3', from: ADMIN, text: `${r.ref} 1400` });
+      expect(await reply('wamid.fix3')).toContain('already opened payment');
+      expect((await reload(r.id)).quotePaise).toBe(150000);
+      expect((await rows(r.id)).filter(x => x.destination === CUSTOMER)).toHaveLength(2);
+    } finally {
+      await db.checkoutAttempt.delete({ where: { id: `custom:${r.id}` } });
+    }
   });
   it('Quote price on a request that is no longer waiting says so and asks nothing', async () => {
     const r = await asked();

@@ -86,7 +86,7 @@ type QuoteResult = { ok: true; quotePaise: number } | { ok: false; message: stri
  * them the quote. `tell` are the admin numbers to update (the one who replied on WhatsApp is
  * answered directly instead).
  */
-async function quote(tx: Tx, r: CustomRequest, totalPaise: number, rules: DeliveryRules, tell: string[]): Promise<QuoteResult> {
+async function quote(tx: Tx, r: CustomRequest, totalPaise: number, rules: DeliveryRules, tell: string[], previousPaise: number | null = null): Promise<QuoteResult> {
   const min = QUOTE_MIN_PAISE + rules.feePaise;
   if (!Number.isInteger(totalPaise) || totalPaise < min || totalPaise > QUOTE_MAX_PAISE)
     return { ok: false, message: `Enter what the customer pays, between ₹${rupees(min)} and ₹${rupees(QUOTE_MAX_PAISE)}.` };
@@ -98,16 +98,32 @@ async function quote(tx: Tx, r: CustomRequest, totalPaise: number, rules: Delive
     data: { status: "quoted", quotePaise: totalPaise, quoteExpiresAt: expiresAt, vendorId: null, vendorQuotePaise: null, offerExpiresAt: null },
   });
   const chosen = windowEndingAt(r.dueAt, rules);
-  await send(tx, r, [r.phone], `cr:${r.id}:quote`, customQuoteMessage({ id: r.id, ref: r.ref, token: r.token, sizeKg: r.sizeKg.toString(), dueAt: r.dueAt, requestedFor: chosen?.start, requestedWindow: chosen?.label, quotePaise: totalPaise }));
-  await send(tx, r, tell, `cr:${r.id}:quote:admin`, updateMessage(r.ref, `₹${rupees(totalPaise)} quote sent to ${r.name}. We'll tell you when they pay`));
+  // A corrected quote is a new message each time, so its keys must not repeat the first quote's.
+  const key = previousPaise === null ? `cr:${r.id}:quote` : `cr:${r.id}:requote:${now.getTime()}`;
+  await send(tx, r, [r.phone], key, customQuoteMessage({ id: r.id, ref: r.ref, token: r.token, sizeKg: r.sizeKg.toString(), dueAt: r.dueAt, requestedFor: chosen?.start, requestedWindow: chosen?.label, quotePaise: totalPaise }));
+  await send(tx, r, tell, `${key}:admin`, updateMessage(r.ref, previousPaise === null
+    ? `₹${rupees(totalPaise)} quote sent to ${r.name}. We'll tell you when they pay`
+    : `price changed from ₹${rupees(previousPaise)} to ₹${rupees(totalPaise)}; the new quote was sent to ${r.name}`));
   return { ok: true, quotePaise: totalPaise };
 }
 
-/** The admin prices a request that is waiting for a quote (or that no bakery took, from before). */
-export async function adminQuote(requestId: string, totalPaise: number, tell: string[] = adminNumbers()): Promise<QuoteResult> {
+/**
+ * The admin prices a request that is waiting for a quote (or that no bakery took, from before).
+ * With `correct`, a quoted request is re-priced too, until the customer opens Pay: from then on a
+ * Razorpay order is bound to the quoted amount, so the price is final (Cancel request remains).
+ */
+export async function adminQuote(requestId: string, totalPaise: number, tell: string[] = adminNumbers(), { correct = false } = {}): Promise<QuoteResult & { previousPaise?: number }> {
   const rules = (await readDeliverySettings()) ?? DEFAULT_DELIVERY_RULES;
-  const res = await db.$transaction(async (tx): Promise<QuoteResult> => {
+  const res = await db.$transaction(async (tx): Promise<QuoteResult & { previousPaise?: number }> => {
+    // The Pay link's lock (openPaymentIntent, payCustomRequest): "has the customer opened Pay" can't change underneath.
+    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`checkout:custom:${requestId}`}))`;
     const r = await locked(tx, requestId);
+    if (correct && r?.status === "quoted" && r.quotePaise !== null) {
+      if (await tx.checkoutAttempt.findUnique({ where: { id: `custom:${r.id}` }, select: { id: true } }))
+        return { ok: false, message: "the customer has already opened payment, so the price can't change. Use Cancel request if it's wrong." };
+      const res = await quote(tx, r, totalPaise, rules, tell, r.quotePaise);
+      return res.ok ? { ...res, previousPaise: r.quotePaise } : res;
+    }
     if (!r || !canMoveCustom(r.status, "quoted")) return { ok: false, message: "That request is no longer open for a quote." };
     return quote(tx, r, totalPaise, rules, tell);
   }, ASSIGNMENT_TX);
@@ -149,23 +165,27 @@ export async function createAdminQuote(input: NewCustomRequest, photo: Buffer | 
   }
 }
 
-/** After "Quote price", the admin's next bare number prices that request for this long. */
-const PRICE_PROMPT_MINUTES = 30;
 const WAITING = ["awaiting_quote", "no_bakery"] as const;
+const CAKE = { id: true, ref: true, name: true, sizeKg: true, flavour: true, dueAt: true } as const;
+type Cake = Prisma.CustomRequestGetPayload<{ select: typeof CAKE }>;
+/** "Asha · 1.5 kg Chocolate": so the admin sees which cake an order number is. */
+const cake = (r: Cake) => `${r.name} · ${r.sizeKg.toString()} kg ${r.flavour}`;
 
 /**
- * An admin's WhatsApp message about a custom request: a price sent as a reply to the request's
- * message (or with its CR- ref, or after tapping its Quote price, or when only one is waiting),
- * or "Can't do it" on it. Undefined when the message is not about one; otherwise what to answer (null: nothing).
+ * An admin's WhatsApp message about a custom request. A price counts only when it names its
+ * request exactly: typed with the order number ("CR-AB12CD 1800"), or sent as a reply to the
+ * request's message (or to its Quote price question). A bare number is never matched to a request.
+ * A quoted request is corrected the same way until the customer opens Pay. Also the Quote price
+ * and Cancel request buttons. Undefined when the message is not about one; otherwise what to answer (null: nothing).
  */
 export async function adminReply(from: string, msg: { id: string; text?: string | null; payload?: string | null; contextId?: string | null }): Promise<string | null | undefined> {
-  // "Quote price": ask for this request's price. The question is tied to the request, so the next
-  // bare number (or a reply to the question) prices it.
+  // "Quote price": the exact text to send, naming the cake. The question is tied to the request, so a reply to it prices it.
   const quoteId = /^cq_quote:(\S+)$/.exec(msg.payload ?? "")?.[1];
   if (quoteId) {
     const r = await db.customRequest.findUnique({ where: { id: quoteId } });
-    if (!r || !canMoveCustom(r.status, "quoted")) return `${r?.ref ?? "That request"} is no longer waiting for a price.`;
-    await send(db, r, [from], `wa-reply:${msg.id}`, textMessage(`How much does the customer pay for *${r.ref}* in all, delivery included? Send just the number, e.g. 1800.`));
+    if (!r || !(canMoveCustom(r.status, "quoted") || r.status === "quoted")) return `${r?.ref ?? "That request"} is no longer waiting for a price.`;
+    await send(db, r, [from], `wa-reply:${msg.id}`, textMessage(
+      `Price *${r.ref}*: ${cake(r)} · ${formatDue(r.dueAt)}. Send *${r.ref} 1800* with your price, or reply to this message with the price.`));
     return null;
   }
   const declineId = /^cq_no:(\S+)$/.exec(msg.payload ?? "")?.[1];
@@ -175,33 +195,27 @@ export async function adminReply(from: string, msg: { id: string; text?: string 
   }
   // A price is typed, never a button: any other tap (an admin's phone may be a customer's, tapping Not for me) is not ours.
   if (msg.payload) return undefined;
-  // Which request: the one whose message this replies to, else the typed ref, else the only one waiting.
   const quoted = msg.contextId
     ? await db.notificationOutbox.findFirst({ where: { providerMessageId: msg.contextId, customRequestId: { not: null } }, select: { customRequestId: true } })
     : null;
   const price = parseQuoteReply(msg.text ?? "");
   // A reply on a request's message is about that request: never let it fall through (an admin's phone may also be a customer's).
-  if (!price) return quoted ? "Reply to the request with just the price the customer pays, e.g. 1800." : undefined;
+  if (!price) return quoted ? "Reply with just the price the customer pays, e.g. 1800." : undefined;
   if (price.kind === "out_of_range") return "Send what the customer pays in rupees, e.g. 1800.";
-  // The request whose Quote price this admin tapped last, while it still waits.
-  const prompted = !quoted && !price.ref
-    ? await db.notificationOutbox.findFirst({
-        where: { destination: from, dedupeKey: { startsWith: "wa-reply:" }, customRequest: { status: { in: [...WAITING] } }, createdAt: { gt: new Date(Date.now() - PRICE_PROMPT_MINUTES * 60_000) } },
-        orderBy: { createdAt: "desc" }, select: { customRequestId: true },
-      })
+  const target = quoted?.customRequestId ? await db.customRequest.findUnique({ where: { id: quoted.customRequestId }, select: CAKE })
+    : price.ref ? await db.customRequest.findUnique({ where: { ref: price.ref }, select: CAKE })
     : null;
-  const pickedId = quoted?.customRequestId ?? prompted?.customRequestId;
-  let target = pickedId ? await db.customRequest.findUnique({ where: { id: pickedId }, select: { id: true, ref: true } })
-    : price.ref ? await db.customRequest.findUnique({ where: { ref: price.ref }, select: { id: true, ref: true } })
-    : null;
-  if (!target && !price.ref) {
-    const open = await db.customRequest.findMany({ where: { status: { in: [...WAITING] } }, select: { id: true, ref: true }, orderBy: { createdAt: "asc" }, take: 6 });
-    if (open.length > 1) return `Which request? Reply to its message with the price, or send *${rupees(price.paise)} ${open[0].ref}*. Waiting: ${open.map((r) => r.ref).join(", ")}`;
-    target = open[0] ?? null;
+  if (!target) {
+    if (price.ref) return `No custom request ${price.ref}. Check the order number.`;
+    const open = await db.customRequest.findMany({ where: { status: { in: [...WAITING] } }, select: CAKE, orderBy: { createdAt: "asc" }, take: 6 });
+    if (open.length === 0) return "No custom request is waiting for a price.";
+    return `Send the order number with the price, e.g. *${open[0].ref} ${price.paise / 100}*. Waiting: ${open.map((r) => `${r.ref} (${cake(r)} · ${formatDue(r.dueAt)})`).join(", ")}`;
   }
-  if (!target) return "No custom request is waiting for a price. Reply to the request's message with the price.";
-  const res = await adminQuote(target.id, price.paise, adminNumbers().filter((n) => n !== from));
-  return res.ok ? `✅ ${target.ref}: quote of ₹${rupees(price.paise)} sent to the customer. We'll tell you when they pay.` : `${target.ref}: ${res.message}`;
+  const res = await adminQuote(target.id, price.paise, adminNumbers().filter((n) => n !== from), { correct: true });
+  if (!res.ok) return `${target.ref}: ${res.message}`;
+  return res.previousPaise !== undefined
+    ? `✅ ${target.ref} (${cake(target)}): price changed from ₹${rupees(res.previousPaise)} to ₹${rupees(price.paise)}. The new quote was sent to the customer.`
+    : `✅ ${target.ref} (${cake(target)}): ₹${rupees(price.paise)} sent to the customer. We'll tell you when they pay.`;
 }
 
 /** A customer's message about their own request. False when this number has nothing open (or just declined). */
