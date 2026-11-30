@@ -16,6 +16,7 @@ import { optimize, store } from "./storage";
 import { adminNumbers, indianMobile, siteUrl } from "./whatsapp";
 import { whatsappNewOrder } from "./whatsappEvents";
 import { issueInvoice } from "./invoiceNumber";
+import { DEFAULT_GST_BASIS_POINTS } from "./catalogDefaults";
 import { adminCustomRequestMessage, customQuoteMessage, formatDue, queueWhatsApp, rupees, textMessage, updateMessage } from "./whatsappMessages";
 
 /*
@@ -312,6 +313,8 @@ export async function payCustomRequest(requestId: string, proof: PaymentProof): 
   const key = `custom:${requestId}`;
   // Read before the transaction: a second connection inside it can starve the pool.
   const rules = (await readDeliverySettings()) ?? DEFAULT_DELIVERY_RULES;
+  // Frozen with the quote: the quote is GST-inclusive, and its invoice backs the tax out at this rate forever.
+  const gstRate = ((await db.pricingSettings.findUnique({ where: { id: "singleton" }, select: { gstBasisPoints: true } }))?.gstBasisPoints ?? DEFAULT_GST_BASIS_POINTS) / 10_000;
   const outcome = await db.$transaction(async (tx): Promise<CustomPayment | { kind: "refund" }> => {
     await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`checkout:${key}`}))`;
     const r = await locked(tx, requestId);
@@ -344,7 +347,7 @@ export async function payCustomRequest(requestId: string, proof: PaymentProof): 
       data: {
         ref, cakeName, cakeImageUrl: r.photoUrl,
         config: { custom: true, sizeKg, flavour: r.flavour, cakeMessage: r.cakeMessage, budgetPaise: r.budgetPaise },
-        priceBreakdown: { custom: { quotePaise, deliveryFeePaise } },
+        priceBreakdown: { custom: { quotePaise, deliveryFeePaise, gstRate } },
         totalPaise: quotePaise, payablePaise: quotePaise, productSubtotalPaise: cakePaise, deliveryFeePaise,
         status: "confirmed", paymentStatus: "paid", confirmedAt: now,
         dueAt: r.dueAt, requestedFor: chosen?.start ?? r.dueAt, requestedWindow: chosen?.label ?? null, deliverySlot: "custom",

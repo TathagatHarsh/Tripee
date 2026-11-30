@@ -60,8 +60,11 @@ function apportion(total: number, weights: number[]): number[] {
 }
 
 export function buildInvoice(order: InvoiceOrder, bakery: { address: string; fssaiLicence: string }, currentGstRate: number): InvoiceDoc {
-  const frozenRate = num(field(order.priceBreakdown, "gstRate"));
-  const rate = frozenRate ?? currentGstRate;
+  // A custom quote is GST-inclusive and freezes its rate under `custom`; a shop order adds GST on top
+  // and freezes it at the top level. Today's rate is the fallback for orders written before either froze it.
+  const custom = field(order.priceBreakdown, "custom");
+  const inclusive = custom !== undefined;
+  const rate = num(field(inclusive ? custom : order.priceBreakdown, "gstRate")) ?? currentGstRate;
 
   // [description, hsn, weight] — taxable values are fixed below.
   const items: [string, string, number][] = order.cakes.length
@@ -73,7 +76,7 @@ export function buildInvoice(order: InvoiceOrder, bakery: { address: string; fss
     : [[order.cakeName ?? "Cake", HSN_CAKE, order.productSubtotalPaise]];
 
   let taxables: number[];
-  if (frozenRate !== null) {
+  if (!inclusive) {
     // Cake lines take their own subtotals; the last cake absorbs any drift from the order's.
     const cakes = items.map((i) => i[2]);
     cakes[cakes.length - 1] += order.productSubtotalPaise - cakes.reduce((a, b) => a + b, 0);

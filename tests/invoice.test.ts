@@ -81,6 +81,16 @@ describe("buildInvoice", () => {
     expect(d.ratePercent).toBe(5);
   });
 
+  it("custom order uses the rate frozen with its quote, not today's", () => {
+    const d = buildInvoice(order({
+      totalPaise: 118000, productSubtotalPaise: 103000, deliveryFeePaise: 15000, cakes: [], cakeName: "Custom cake",
+      priceBreakdown: { custom: { quotePaise: 118000, deliveryFeePaise: 15000, gstRate: 0.18 } },
+    }), bakery, 0.05);
+    expect(d.ratePercent).toBe(18);
+    expect(d.taxablePaise).toBe(100000);
+    expect(d.cgstPaise + d.sgstPaise).toBe(18000);
+  });
+
   it("pickup buyer", () => {
     expect(buildInvoice(order({ fulfillmentMethod: "pickup" }), bakery, 0.05).buyer.lines).toEqual(["Pickup from bakery"]);
   });
