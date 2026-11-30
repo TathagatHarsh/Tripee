@@ -456,7 +456,10 @@ describe.skipIf(!url)('paying a custom quote on isolated PostgreSQL', () => {
       deliverySlot: 'custom', leadHours: 50, dueAt: request.dueAt, requestedFor: request.dueAt, requestedWindow: null,
     });
     expect(order.config).toEqual({ custom: true, sizeKg: 1.5, flavour: 'Chocolate', cakeMessage: 'Happy 30th', budgetPaise: 200000 });
-    expect(order.priceBreakdown).toEqual({ custom: { quotePaise: 222000, deliveryFeePaise: 15000 } });
+    // The GST rate is frozen with the quote, so its invoice never changes with later settings.
+    const bps = (await db.pricingSettings.findUnique({ where: { id: 'singleton' } }))?.gstBasisPoints ?? 1800;
+    expect(order.priceBreakdown).toEqual({ custom: { quotePaise: 222000, deliveryFeePaise: 15000, gstRate: bps / 10000 } });
+    expect(order.invoiceNo).toMatch(/^INV\/\d{4}\/\d{5,}$/);
     expect(order.deliveryLocation).toEqual({ latitude: 14.2, longitude: 77.6 });
     expect(order.items).toMatchObject([{ label: 'Custom cake · 1.5 kg · Chocolate', amountPaise: 207000 }]);
     expect(order.events).toMatchObject([{ fromStatus: 'draft', toStatus: 'confirmed' }]);

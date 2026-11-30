@@ -299,6 +299,13 @@ export default async function TrackOrder({
                   set, an address it has actually set, the design if this order
                   came from a saved one, and the builder — which is the real
                   "order this again", because it opens the same cake. */}
+              {/* A plain link to a file: the route checks the same cookie or sign-in this page did. */}
+              {order.invoiceNo && (
+                <a href={`/orders/${order.ref}/invoice`} download className={sBtn("outline", "md", "w-full")}>
+                  Download invoice
+                </a>
+              )}
+
               {phone && (
                 <a href={`tel:${phone.replace(/\s/g, "")}`} className={sBtn("outline", "md", "w-full")}>
                   Ring the bakery
