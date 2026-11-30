@@ -57,6 +57,11 @@ describe.skipIf(!url)('invoice numbering on isolated PostgreSQL', () => {
     expect(await applyStatusTransition(o.ref, 'confirmed', null)).toBe(true);
     expect((await db.order.findUniqueOrThrow({ where: { id: o.id } })).invoiceNo).toMatch(/^INV\/\d{4}\/\d{5,}$/);
   });
+  it('keeps InvoiceCounter closed to the public Supabase API (RLS on)', async () => {
+    const [row] = await db.$queryRaw<{ relrowsecurity: boolean }[]>`select relrowsecurity from pg_class where relname = 'InvoiceCounter'`;
+    expect(row.relrowsecurity).toBe(true);
+  });
+
   it('loadInvoicePdf honours the reader', async () => {
     const user = await db.userProfile.create({ data: { id: `inv-user-${run}`, role: 'CUSTOMER' } });
     const o = await order({ userId: user.id });

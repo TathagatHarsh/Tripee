@@ -123,7 +123,8 @@ function unconfigured(req: NextRequest) {
  * client-side redirect behind a 200 — a weaker answer and a page render for
  * anybody who types an order URL.
  */
-const GUEST_TRACKABLE = /^\/orders\/[^/]+\/?$/;
+// The order page and its invoice download; nothing else under /orders/<ref>/.
+const GUEST_TRACKABLE = /^\/orders\/[^/]+(?:\/invoice)?\/?$/;
 
 const withClerk = clerkMiddleware(async (auth, req) => {
   const { pathname } = req.nextUrl;
