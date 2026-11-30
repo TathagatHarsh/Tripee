@@ -59,6 +59,11 @@ async function sendWebhook(message: {
   if (!response.ok) throw new Error(`notification_provider_${response.status}`);
 }
 
+export const MAX_ATTEMPTS = 8;
+// A retry cannot fix these: a template that doesn't exist (132001) or doesn't match (132xxx), a bad
+// parameter (100), a number that isn't on WhatsApp (131026), or a channel with nothing to send it.
+const PERMANENT = /^(whatsapp_4\d\d_(100|131008|131009|131026|132\d{3})|whatsapp_destination_missing|whatsapp_not_configured|notification_provider_unconfigured)$/;
+
 export async function dispatchPendingNotifications(limit = 20): Promise<{
   sent: number;
   failed: number;
@@ -67,13 +72,13 @@ export async function dispatchPendingNotifications(limit = 20): Promise<{
   // availableAt is the retry time while idle and the claim lease while sending.
   // A final crashed attempt must remain visible as failed rather than sending.
   await db.notificationOutbox.updateMany({
-    where: { status: "sending", attempts: { gte: 8 }, availableAt: { lte: now } },
+    where: { status: "sending", attempts: { gte: MAX_ATTEMPTS }, availableAt: { lte: now } },
     data: { status: "failed", lastError: "notification_claim_expired" },
   });
   const candidates = await db.notificationOutbox.findMany({
     where: {
       status: { in: ["pending", "failed", "sending"] },
-      attempts: { lt: 8 },
+      attempts: { lt: MAX_ATTEMPTS },
       availableAt: { lte: now },
     },
     orderBy: { createdAt: "asc" },
@@ -111,6 +116,7 @@ export async function dispatchPendingNotifications(limit = 20): Promise<{
           status: "failed",
           lastError,
           availableAt: new Date(Date.now() + delayMinutes * 60_000),
+          ...(PERMANENT.test(lastError) ? { attempts: MAX_ATTEMPTS } : {}),
         },
       });
       if (completed.count !== 1) continue;

@@ -76,7 +76,7 @@ describe("GET /api/whatsapp/photo/[orderId]", () => {
   });
 
   it("does not fetch a photo from a host the site does not serve, and does not cache the fallback", async () => {
-    for (const cakeImageUrl of ["https://evil.test/x.webp", "//evil.test/x.webp", "http://abc.public.blob.vercel-storage.com/x.webp"]) {
+    for (const cakeImageUrl of ["https://evil.test/x.webp", "//evil.test/x.webp", "/\\evil.test/x.webp", "http://abc.public.blob.vercel-storage.com/x.webp"]) {
       findUnique.mockResolvedValue({ cakeName: "Choco", cakeImageUrl, cakes: [] });
       const res = await call("ord1", photoSignature("ord1"));
       await expectJpeg200(res);

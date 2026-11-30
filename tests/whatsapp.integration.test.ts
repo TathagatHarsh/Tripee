@@ -179,7 +179,10 @@ describe.skipIf(!url)('WhatsApp messages for every order step on isolated Postgr
   describe('vendor replies', () => {
     const sent = vi.fn();
     beforeEach(() => { sent.mockReset(); sent.mockResolvedValue({ ok: true, json: async () => ({}) }); vi.stubGlobal('fetch', sent); });
-    afterEach(() => { vi.unstubAllGlobals(); });
+    // Answers not tied to an order (help, a stranger's auto-reply) outlive the order: clear them, or a rerun's same ids look answered.
+    afterEach(async () => { vi.unstubAllGlobals(); await db.notificationOutbox.deleteMany({ where: { orderId: null, dedupeKey: { startsWith: 'wa-' } } }); });
+    /** A queued answer's text: every answer goes through the outbox, so a redelivered message is answered once. */
+    const queuedText = async (key: string) => ((await db.notificationOutbox.findFirst({ where: { dedupeKey: { startsWith: key } } }))?.payload as { body?: string } | undefined)?.body;
     const directTexts = () => sent.mock.calls.map(([, init]) => JSON.parse((init as { body: string }).body).text.body as string);
     const offered = async () => { const f = await fixture(); await manualAssignment(f.order.ref, f.vendors[0].id, null); return { ...f, offer: await current(f.order.id) }; };
 
@@ -227,7 +230,8 @@ describe.skipIf(!url)('WhatsApp messages for every order step on isolated Postgr
       await respondToAssignment(vendors[0].id, order.ref, offer.id, 'ACCEPTED');
       await handleInbound({ id: 'wamid.14', from: '919876543210', text: 'delivered' });
       expect(await orderStatus(order.id)).toBe('confirmed');
-      expect(directTexts()).toEqual(['Nothing to mark delivered right now.']);
+      expect(await queuedText('wa-reply:wamid.14:')).toBe('Nothing to mark delivered right now.');
+      expect(sent).not.toHaveBeenCalled();
     });
     it('a retried webhook message gets one reply', async () => {
       const { order, offer } = await offered();
@@ -240,7 +244,7 @@ describe.skipIf(!url)('WhatsApp messages for every order step on isolated Postgr
       const { order, offer } = await offered();
       await handleInbound({ id: 'wamid.4', from: '919876543211', payload: `accept:${offer.id}` });
       expect((await current(order.id)).assignmentStatus).toBe('OFFERED');
-      expect(directTexts()).toContain("That order isn't waiting on you any more.");
+      expect(await queuedText('wa-reply:wamid.4:919876543211')).toBe("That order isn't waiting on you any more.");
     });
     it('the admin number that is also a vendor acts as that vendor', async () => {
       vi.stubEnv('WHATSAPP_ADMIN_NUMBERS', '9876543210');
@@ -249,9 +253,11 @@ describe.skipIf(!url)('WhatsApp messages for every order step on isolated Postgr
       expect((await current(order.id)).assignmentStatus).toBe('ACCEPTED');
       expect(directTexts()).toEqual([]);
     });
-    it('a stranger gets the fixed line', async () => {
+    it('a stranger gets the fixed line, once a day', async () => {
       await handleInbound({ id: 'wamid.6', from: '919111111111', text: 'hi' });
-      expect(directTexts()).toEqual(['This number is for MakeYourCakes bakery partners. For your order, use the link in your confirmation.']);
+      await handleInbound({ id: 'wamid.6b', from: '919111111111', text: 'hello?' });
+      expect(await queuedText('wa-auto:')).toContain('only sends MakeYourCakes order updates');
+      expect(await db.notificationOutbox.count({ where: { dedupeKey: { startsWith: 'wa-auto:' }, destination: '919111111111' } })).toBe(1);
     });
   });
   describe('admin kitchen: the admin moves orders by replying', () => {

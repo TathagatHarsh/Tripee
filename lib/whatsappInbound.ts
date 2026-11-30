@@ -3,11 +3,10 @@ import type { AssignmentStatus, OrderStatus, VendorOrderStatus } from "@prisma/c
 import { adminKitchen, AssignmentConflict, moveFulfillment, respondToAssignment } from "./assignment";
 import { adminReply, customerReply } from "./customRequests";
 import { db } from "./db";
-import { log } from "./log";
 import { STATUS_LABEL } from "./orders";
 import { handOver, vendorDeliveryMove } from "./vendorTransition";
 import { VENDOR_STATUS_LABEL } from "./vendors";
-import { adminNumbers, normalizePhone, sendWhatsApp } from "./whatsapp";
+import { adminNumbers, normalizePhone } from "./whatsapp";
 import { acceptedMessage, handedOverMessage, orderContacts, queueWhatsApp, textMessage } from "./whatsappMessages";
 
 export type InboundAction = "accept" | "reject" | "start" | "ready" | "handover" | "deliver";
@@ -115,12 +114,12 @@ const REPLY_WORD: Record<InboundAction, string> = { accept: "accept", reject: "r
 const MOVE_TO = { start: "in_preparation", ready: "ready" } as const;
 const NOT_POSSIBLE = (ref: string) => `That step isn't possible for ${ref} right now.`;
 
-async function say(to: string, body: string) {
-  try {
-    await sendWhatsApp(to, textMessage(body));
-  } catch (error) {
-    log("error", "whatsapp_reply_failed", { error: error instanceof Error ? error.message : String(error) });
-  }
+/**
+ * An answer, queued under `key` so a redelivered message is answered once. A stranger's key is
+ * per day: one auto-reply a day, so another auto-responder can't ping-pong with us.
+ */
+async function say(to: string, body: string, key: string) {
+  await queueWhatsApp(db, { kind: "status_changed", to: [to], dedupeKey: key, message: textMessage(body) });
 }
 
 export async function handleInbound(msg: InboundMessage): Promise<void> {
@@ -143,12 +142,13 @@ export async function handleInbound(msg: InboundMessage): Promise<void> {
   }
   const vendors = (await db.vendor.findMany({ where: { isActive: true, phone: { not: null } }, select: { id: true, phone: true } }))
     .filter((v) => normalizePhone(v.phone) === from);
-  if (vendors.length === 0 && (await customerReply(from, msg.text ?? null, msg.payload ?? null, msg.id))) return;
+  if (vendors.length === 0 && (await customerReply(from, msg.text ?? null, msg.payload ?? null, msg.id, msg.contextId ?? null))) return;
   if (vendors.length === 0)
-    return say(from, adminNumbers().includes(from)
-      ? adminKitchen() ? ADMIN_HELP : "This number only sends updates. Use the admin page to act on orders."
-      : "This number is for MakeYourCakes bakery partners. For your order, use the link in your confirmation.");
-  if (vendors.length > 1) return say(from, "This number is linked to more than one bakery. Please contact the admin.");
+    return adminNumbers().includes(from)
+      ? say(from, adminKitchen() ? ADMIN_HELP : "This number only sends updates. Use the admin page to act on orders.", `wa-reply:${msg.id}`)
+      : say(from, "This number only sends MakeYourCakes order updates and can't read replies. For your order, use the link in your confirmation, or email hello@makeyourcakes.com.",
+        `wa-auto:${new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10)}`); // the IST day
+  if (vendors.length > 1) return say(from, "This number is linked to more than one bakery. Please contact the admin.", `wa-reply:${msg.id}`);
   const vendorId = vendors[0].id;
   // A re-delivered webhook (same message id) was already answered: no action, no second reply.
   if (await db.notificationOutbox.findUnique({ where: { dedupeKey: `wa-reply:${msg.id}:${from}` }, select: { id: true } })) return;
@@ -156,7 +156,7 @@ export async function handleInbound(msg: InboundMessage): Promise<void> {
   if (msg.payload?.startsWith("cq_decline:") && (await customerReply(from, msg.text ?? null, msg.payload, msg.id))) return;
 
   const parsed = parseInbound(msg);
-  if (!parsed) return say(from, "Reply with: accept, reject, started, ready or handed over. Add the order number if you have more than one, e.g. started MC-1234.");
+  if (!parsed) return say(from, "Reply with: accept, reject, started, ready or handed over. Add the order number if you have more than one, e.g. started MC-1234.", `wa-reply:${msg.id}`);
   let { action } = parsed;
   const { assignmentId, ref } = parsed;
   const commandKey = `${msg.id}:${from}`;
@@ -182,7 +182,7 @@ export async function handleInbound(msg: InboundMessage): Promise<void> {
       orderRef: row?.ref ?? null, pickup: row?.pickup ?? false, action, reply: unavailable },
   });
   if (command.vendorId !== vendorId) return;
-  if (!command.assignmentId || !command.orderId || !command.orderRef) return say(from, command.reply ?? "That message has already been handled. Send a new message to act on an order.");
+  if (!command.assignmentId || !command.orderId || !command.orderRef) return say(from, command.reply ?? "That message has already been handled. Send a new message to act on an order.", `wa-reply:${msg.id}`);
   action = command.action as InboundAction;
   const { assignmentId: id, orderId, orderRef, pickup } = command;
   let message;

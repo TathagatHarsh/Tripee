@@ -17,6 +17,7 @@ import { durableRefund } from '../lib/refunds';
 import { POST as openQuoteIntent } from '../app/api/custom-requests/[token]/intent/route';
 import { POST as payQuote } from '../app/api/custom-requests/[token]/pay/route';
 import { handleInbound } from '../lib/whatsappInbound';
+import { markDeliveryFailed } from '../lib/whatsappEvents';
 const url = process.env.ASSIGNMENT_TEST_DATABASE_URL;
 let serial = 0;
 describe.skipIf(!url)('custom requests priced by the admin on isolated PostgreSQL', () => {
@@ -34,6 +35,7 @@ describe.skipIf(!url)('custom requests priced by the admin on isolated PostgreSQ
     await db.customRequest.deleteMany({ where: { ref: { in: refs } } });
     // Replies to the admin aren't tied to a request, so they outlive it: clear them, or a rerun's same ids look already answered.
     await db.notificationOutbox.deleteMany({ where: { dedupeKey: { startsWith: 'wa-reply:wamid.' }, destination: { in: [ADMIN, ADMIN2, STRANGER, CUSTOMER] } } });
+    await db.notificationOutbox.deleteMany({ where: { dedupeKey: { startsWith: 'wa-reply:wamid.' }, customRequestId: null, destination: CUSTOMER } });
     refs.length = 0; afterCallbacks.length = 0;
   });
   const input = (over: object = {}) => ({ name: 'Asha', phone: '98222 00000', sizeKg: 1.5, flavour: 'Chocolate', consent: true as const,
@@ -207,6 +209,74 @@ describe.skipIf(!url)('custom requests priced by the admin on isolated PostgreSQ
     await handleInbound({ id: 'wamid.haggle', from: CUSTOMER, text: 'can you do 1500?' });
     expect(textOf((await rows(r.id)).at(-1)!)).toContain(`Customer on ${r.ref} says: can you do 1500?`);
     expect((await reload(r.id)).status).toBe('awaiting_quote');
+  });
+  it("a reply on one request's message that types another's order number prices neither and says why", async () => {
+    const a = await asked(), b = await asked();
+    await handleInbound({ id: 'wamid.mix1', from: ADMIN, text: `${b.ref} 2200`, contextId: `wamid.ask.${a.ref}` });
+    expect((await reload(a.id)).status).toBe('awaiting_quote');
+    expect((await reload(b.id)).status).toBe('awaiting_quote');
+    expect(await reply('wamid.mix1')).toContain(`You replied on ${a.ref} but typed ${b.ref}`);
+  });
+  it('the same price again (a redelivery after the quote went out) sends the customer nothing new', async () => {
+    const r = await asked();
+    await handleInbound({ id: 'wamid.same1', from: ADMIN, text: `${r.ref} 1800` });
+    await handleInbound({ id: 'wamid.same2', from: ADMIN, text: `${r.ref} 1800` });
+    expect((await rows(r.id)).filter(x => x.destination === CUSTOMER)).toHaveLength(1);
+    expect(await reply('wamid.same2')).toContain('already has the ₹1,800 quote');
+  });
+  it("a reply to the admin's own ✅ confirmation corrects that request", async () => {
+    const r = await asked();
+    await handleInbound({ id: 'wamid.ok1', from: ADMIN, text: `${r.ref} 1800` });
+    await db.notificationOutbox.updateMany({ where: { dedupeKey: `wa-reply:wamid.ok1:${ADMIN}` }, data: { status: 'sent', providerMessageId: 'wamid.ok1.sent' } });
+    await handleInbound({ id: 'wamid.ok2', from: ADMIN, text: '1600', contextId: 'wamid.ok1.sent' });
+    expect((await reload(r.id)).quotePaise).toBe(160000);
+  });
+  it('an order number with a price that is not whole rupees gets the pricing hint', async () => {
+    const r = await asked();
+    await handleInbound({ id: 'wamid.dec1', from: ADMIN, text: `${r.ref} 1500.50` });
+    expect(await reply('wamid.dec1')).toContain('whole rupees');
+    expect((await reload(r.id)).status).toBe('awaiting_quote');
+  });
+  it('Not for me on a closed quote is not relayed as being about another open request', async () => {
+    const old = await asked();
+    expect((await adminQuote(old.id, 100000)).ok).toBe(true);
+    await cancelCustomRequest(old.id);
+    const open = await asked();
+    await handleInbound({ id: 'wamid.nfm.closed', from: CUSTOMER, text: 'Not for me', payload: `cq_decline:${old.id}` });
+    expect((await rows(open.id)).some(x => textOf(x).includes('says:'))).toBe(false);
+    expect((await reload(open.id)).status).toBe('awaiting_quote');
+    expect(textOf(await db.notificationOutbox.findFirstOrThrow({ where: { dedupeKey: `wa-reply:wamid.nfm.closed:${CUSTOMER}` } }))).toContain('already closed');
+  });
+  it("a customer's reply on one request's quote is relayed as about that request, not their newest", async () => {
+    const a = await asked();
+    expect((await adminQuote(a.id, 100000)).ok).toBe(true);
+    await db.notificationOutbox.updateMany({ where: { dedupeKey: `cr:${a.id}:quote:${CUSTOMER}` }, data: { status: 'sent', providerMessageId: `wamid.q.${a.ref}` } });
+    const b = await asked();
+    await handleInbound({ id: 'wamid.ctx1', from: CUSTOMER, text: 'less sugar please', contextId: `wamid.q.${a.ref}` });
+    expect((await rows(a.id)).some(x => textOf(x).includes(`Customer on ${a.ref} says: less sugar please`))).toBe(true);
+    expect((await rows(b.id)).some(x => textOf(x).includes('says:'))).toBe(false);
+  });
+  it('Meta reporting a sent quote undeliverable marks it failed and asks the admins to call, once', async () => {
+    const r = await asked();
+    expect((await adminQuote(r.id, 100000)).ok).toBe(true);
+    const row = await db.notificationOutbox.findUniqueOrThrow({ where: { dedupeKey: `cr:${r.id}:quote:${CUSTOMER}` } });
+    await db.notificationOutbox.update({ where: { id: row.id }, data: { status: 'sent', providerMessageId: `wamid.fail.${r.ref}` } });
+    await markDeliveryFailed(`wamid.fail.${r.ref}`, 131047);
+    await markDeliveryFailed(`wamid.fail.${r.ref}`, 131047); // Meta repeats a status
+    expect(await db.notificationOutbox.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({ status: 'failed', attempts: 8, lastError: 'whatsapp_delivery_failed_131047' });
+    const alerts = await db.notificationOutbox.findMany({ where: { dedupeKey: { startsWith: `wa-failed:${row.id}` } } });
+    expect(alerts.map(x => x.destination).sort()).toEqual([ADMIN, ADMIN2]);
+    expect(JSON.stringify(alerts[0].payload)).toContain(`+${CUSTOMER}`);
+    await markDeliveryFailed('wamid.not-ours', 131047); // a message we never queued: nothing to do
+  });
+  it('a stranger gets one auto-reply a day, queued (so a redelivery or an auto-responder cannot loop)', async () => {
+    await db.notificationOutbox.deleteMany({ where: { dedupeKey: { startsWith: 'wa-auto:' }, destination: STRANGER } });
+    await handleInbound({ id: 'wamid.s1', from: STRANGER, text: 'hi' });
+    await handleInbound({ id: 'wamid.s1', from: STRANGER, text: 'hi' });
+    await handleInbound({ id: 'wamid.s2', from: STRANGER, text: 'hello?' });
+    expect(await db.notificationOutbox.count({ where: { dedupeKey: { startsWith: 'wa-auto:' }, destination: STRANGER } })).toBe(1);
+    expect(sent).not.toHaveBeenCalled();
+    await db.notificationOutbox.deleteMany({ where: { dedupeKey: { startsWith: 'wa-auto:' }, destination: STRANGER } });
   });
   describe('deadlines', () => {
     const minutes = (n: number) => new Date(Date.now() + n * 60000);
@@ -420,6 +490,10 @@ describe.skipIf(!url)('paying a custom quote on isolated PostgreSQL', () => {
     expect(await ordersFor(proof.razorpayPaymentId)).toBe(0);
     expect((await reload(request.id)).status).toBe('expired');
     expect(refundCalls()).toBe(1);
+    // The customer and the admin both hear about it: the expiry worker skips a request this already closed.
+    const told = await db.notificationOutbox.findMany({ where: { customRequestId: request.id, dedupeKey: { startsWith: `cr:${request.id}:late:` } } });
+    expect(told.map(x => x.destination).sort()).toEqual([ADMIN, CUSTOMER].sort());
+    expect(JSON.stringify(told.find(x => x.destination === CUSTOMER)!.payload)).toContain('refunded in full');
   });
   it('a genuine payment for some other Razorpay order buys nothing and is not refunded', async () => {
     const { request, proof } = await paidQuote();
@@ -466,6 +540,7 @@ describe.skipIf(!url)('paying a custom quote on isolated PostgreSQL', () => {
       expect(await ordersFor(proof.razorpayPaymentId)).toBe(0);
       expect((await reload(request.id)).status).toBe(status);
       expect(refundCalls(proof.razorpayPaymentId)).toBe(1);
+      expect(await db.notificationOutbox.count({ where: { dedupeKey: `cr:${request.id}:late:${proof.razorpayPaymentId}:${CUSTOMER}` } })).toBe(1);
     });
   it('a second payment after the first bought the order is refunded, the order untouched', async () => {
     const { request, proof } = await paidQuote();

@@ -113,7 +113,7 @@ export function adminNewOrderMessage(f: OrderFacts): WhatsAppMessage {
     name: "admin_new_order_v2",
     components: [
       header(f.orderId),
-      body(cleanParam(f.ref), cleanParam(rupees(f.totalPaise)), cleanParam(f.cake), cleanParam(formatDue(f.dueAt)), cleanParam(f.area), cleanParam(f.customerContact)),
+      body(cleanParam(f.ref), cleanParam(rupees(f.totalPaise)), cleanParam(f.cake), cleanParam(formatDue(f.dueAt)), cleanParam(f.area, 250), cleanParam(f.customerContact, 250)), // the admin delivers: the pincode and number must survive
     ],
   };
 }

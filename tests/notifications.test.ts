@@ -20,11 +20,11 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-10-07T00:00:00Z'));
   row = { id: 'notice-1', status: 'pending', attempts: 0, availableAt: new Date(), kind: 'vendor_assigned', channel: 'webhook', destination: null, payload: {} };
   mocks.findMany.mockImplementation(async ({ where }: { where: Where }) => matches(where) ? [{ ...row }] : []);
-  mocks.updateMany.mockImplementation(async ({ where, data }: { where: Where; data: Partial<Omit<Row, 'attempts'>> & { attempts?: { increment: number } } }) => {
+  mocks.updateMany.mockImplementation(async ({ where, data }: { where: Where; data: Partial<Omit<Row, 'attempts'>> & { attempts?: number | { increment: number } } }) => {
     if (!matches(where)) return { count: 0 };
     const { attempts, ...rest } = data;
     Object.assign(row, rest);
-    if (attempts) row.attempts += attempts.increment;
+    if (typeof attempts === "number") row.attempts = attempts; else if (attempts) row.attempts += attempts.increment;
     return { count: 1 };
   });
   fetchMock.mockReset().mockResolvedValue({ ok: true });
@@ -64,6 +64,23 @@ describe('notification claim recovery', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     vi.setSystemTime(new Date(Date.now() + 60_000));
     expect(await dispatchPendingNotifications()).toEqual({ sent: 1, failed: 0 });
+  });
+  it('gives up at once on an error a retry cannot fix (missing template, bad parameter, not configured)', async () => {
+    row.channel = 'whatsapp'; row.destination = '919800000000'; row.payload = { type: 'text', body: 'hi' };
+    vi.stubEnv('WHATSAPP_ACCESS_TOKEN', 'tok'); vi.stubEnv('WHATSAPP_PHONE_NUMBER_ID', 'PNID');
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({ error: { code: 132001 } }) });
+    await dispatchPendingNotifications();
+    expect(row).toMatchObject({ status: 'failed', attempts: 8, lastError: 'whatsapp_404_132001' });
+    vi.setSystemTime(new Date(Date.now() + 24 * 3600_000));
+    await dispatchPendingNotifications();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it('keeps retrying a rate limit or an outage', async () => {
+    row.channel = 'whatsapp'; row.destination = '919800000000'; row.payload = { type: 'text', body: 'hi' };
+    vi.stubEnv('WHATSAPP_ACCESS_TOKEN', 'tok'); vi.stubEnv('WHATSAPP_PHONE_NUMBER_ID', 'PNID');
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 429, json: async () => ({ error: { code: 130429 } }) });
+    await dispatchPendingNotifications();
+    expect(row).toMatchObject({ status: 'failed', attempts: 1 });
   });
   it.each([true, false])('a stale claimant cannot overwrite a newer claim (provider ok=%s)', async (ok) => {
     let completeOld!: (response: { ok: boolean; status: number }) => void;
