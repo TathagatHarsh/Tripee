@@ -26,6 +26,8 @@ export interface ConfirmationFacts {
   requestedFor?: Date | null;
   requestedWindow?: string | null;
   address: string | null;
+  /** Set once the order is invoiced; the PDF itself is attached at send time (lib/email). */
+  invoiceNo?: string | null;
 }
 
 export interface RenderedEmail {
@@ -58,7 +60,9 @@ export function orderConfirmationEmail(f: ConfirmationFacts): RenderedEmail {
     ? "Your order is confirmed. We'll message you when it's ready to pick up from the bakery."
     : "Your order is confirmed and the bakery is on it.";
 
-  const text = [greeting, "", intro, "", ...rows.map(([k, v]) => `${k}: ${v}`), "", `Track your order: ${link}`, "", "Questions? Just reply to this email.", "MakeYourCakes"].join("\n");
+  const invoiceLine = f.invoiceNo ? `Your invoice ${f.invoiceNo} is attached.` : null;
+
+  const text = [greeting, "", intro, "", ...rows.map(([k, v]) => `${k}: ${v}`), "", ...(invoiceLine ? [invoiceLine, ""] : []), `Track your order: ${link}`, "", "Questions? Just reply to this email.", "MakeYourCakes"].join("\n");
 
   const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#222;max-width:520px">
 <p>${escapeHtml(greeting)}</p>
@@ -66,7 +70,7 @@ export function orderConfirmationEmail(f: ConfirmationFacts): RenderedEmail {
 <table style="border-collapse:collapse">${rows
     .map(([k, v]) => `<tr><td style="padding:4px 12px 4px 0;color:#666">${escapeHtml(k)}</td><td style="padding:4px 0">${escapeHtml(v)}</td></tr>`)
     .join("")}</table>
-<p><a href="${escapeHtml(link)}">Track your order</a> &middot; ${escapeHtml(link)}</p>
+${invoiceLine ? `<p>${escapeHtml(invoiceLine)}</p>\n` : ""}<p><a href="${escapeHtml(link)}">Track your order</a> &middot; ${escapeHtml(link)}</p>
 <p style="color:#666">Questions? Just reply to this email.<br>MakeYourCakes</p>
 </div>`;
 
@@ -80,7 +84,7 @@ export async function queueOrderConfirmationEmail(tx: Prisma.TransactionClient, 
     where: { id: orderId },
     select: {
       ref: true, customerName: true, customerEmail: true, cakeName: true, totalPaise: true, fulfillmentMethod: true,
-      dueAt: true, requestedFor: true, requestedWindow: true, deliverySlot: true,
+      dueAt: true, requestedFor: true, requestedWindow: true, deliverySlot: true, invoiceNo: true,
       addressLine1: true, addressLine2: true, city: true, state: true, pincode: true,
       cakes: { orderBy: { position: "asc" }, select: { cakeName: true } },
     },
@@ -101,13 +105,17 @@ export async function queueOrderConfirmationEmail(tx: Prisma.TransactionClient, 
     requestedFor: o.requestedFor,
     requestedWindow: o.requestedWindow,
     address: pickup ? null : [o.addressLine1, o.addressLine2, o.city, o.state, o.pincode].filter(Boolean).join(", ") || null,
+    invoiceNo: o.invoiceNo,
   });
 
   const dedupeKey = `email:order:${orderId}:confirmed`;
   await tx.notificationOutbox.upsert({
     where: { dedupeKey },
     update: {},
-    create: outboxCreate({ orderId, kind: "new_order", channel: "email", destination: to, payload: { ...email }, dedupeKey }),
+    create: outboxCreate({
+      orderId, kind: "new_order", channel: "email", destination: to, dedupeKey,
+      payload: { ...email, ...(o.invoiceNo ? { invoiceOrderId: orderId } : {}) },
+    }),
   });
   return true;
 }

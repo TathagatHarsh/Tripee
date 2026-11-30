@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
+const loadInvoicePdf = vi.hoisted(() => vi.fn());
+vi.mock('../lib/invoiceLoad', () => ({ loadInvoicePdf }));
 import { sendEmail } from '../lib/email';
 
 const fetchMock = vi.fn();
@@ -34,4 +36,19 @@ it('maps failures to error codes', async () => {
   await expect(sendEmail({ ...row, destination: null })).rejects.toThrow('email_destination_missing');
   vi.stubEnv('RESEND_API_KEY', '');
   await expect(sendEmail(row)).rejects.toThrow('email_provider_unconfigured');
+});
+
+it('attaches the invoice when the payload names one', async () => {
+  loadInvoicePdf.mockResolvedValue({ filename: 'INV-2627-00008.pdf', bytes: Uint8Array.of(37, 80, 68, 70) });
+  await sendEmail({ ...row, payload: { ...row.payload, invoiceOrderId: 'o1' } });
+  expect(loadInvoicePdf).toHaveBeenCalledWith({ id: 'o1' }, 'system');
+  const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+  expect(body.attachments).toEqual([{ filename: 'INV-2627-00008.pdf', content: 'JVBERg==' }]);
+  expect(body).not.toHaveProperty('invoiceOrderId');
+});
+
+it('fails the send when the invoice cannot be loaded, so the outbox retries', async () => {
+  loadInvoicePdf.mockResolvedValue(null);
+  await expect(sendEmail({ ...row, payload: { ...row.payload, invoiceOrderId: 'o1' } })).rejects.toThrow('email_invoice_missing');
+  expect(fetchMock).not.toHaveBeenCalled();
 });

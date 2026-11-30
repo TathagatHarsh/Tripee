@@ -154,6 +154,11 @@ export default async function OrderDetail({
           <Icon name="print" size={16} />
           Print docket
         </Link>
+        {order.invoiceNo && (
+          <a href={`/orders/${order.ref}/invoice`} download className={aBtn("secondary", "md")}>
+            Download invoice
+          </a>
+        )}
       </PageHeader>
 
       {!(inHouse && order.assignments.length === 0) && <AdminAssignmentPanel orderRef={order.ref} state={order.assignmentState} note={order.assignmentNote} location={order.deliveryLocation} attempts={order.assignments} createdAt={order.createdAt} />}
