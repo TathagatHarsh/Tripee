@@ -15,6 +15,7 @@ import { IntentRecord } from "./razorpay";
 import { optimize, store } from "./storage";
 import { adminNumbers, indianMobile, siteUrl } from "./whatsapp";
 import { whatsappNewOrder } from "./whatsappEvents";
+import { issueInvoice } from "./invoiceNumber";
 import { adminCustomRequestMessage, customQuoteMessage, formatDue, queueWhatsApp, rupees, textMessage, updateMessage } from "./whatsappMessages";
 
 /*
@@ -360,6 +361,7 @@ export async function payCustomRequest(requestId: string, proof: PaymentProof): 
       select: { id: true, ref: true },
     });
     await tx.orderEvent.create({ data: { orderId: order.id, fromStatus: "draft", toStatus: "confirmed" } });
+    await issueInvoice(tx, order.id, now);
     await tx.checkoutAttempt.updateMany({ where: { id: key }, data: { status: "completed", orderId: order.id } });
     await tx.customRequest.update({ where: { id: r.id }, data: { status: "paid", orderId: order.id } });
 

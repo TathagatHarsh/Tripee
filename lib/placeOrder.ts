@@ -30,6 +30,7 @@ import { deriveServings, servingsForSize } from "@/lib/servings";
 import { whatsappNewOrder } from "@/lib/whatsappEvents";
 import { adminKitchen } from "@/lib/assignment";
 import { queueOrderConfirmationEmail } from "@/lib/orderEmail";
+import { issueInvoice } from "@/lib/invoiceNumber";
 
 class PayloadMismatch extends Error {}
 class PaymentMismatch extends Error {}
@@ -464,7 +465,11 @@ async function createOrder(
         }),
       });
       await whatsappNewOrder(tx, order.id);
-      if (input.fulfillment.method === "delivery") await queueOrderConfirmationEmail(tx, order.id);
+      // Delivery orders are created confirmed (paid), so they are invoiced here; pickup on staff confirm.
+      if (input.fulfillment.method === "delivery") {
+        await issueInvoice(tx, order.id);
+        await queueOrderConfirmationEmail(tx, order.id);
+      }
 
       return { order, replay: false };
     },

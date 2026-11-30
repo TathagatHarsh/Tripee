@@ -250,6 +250,12 @@ model Order {
   currentAssignmentId String?         @unique
   currentAssignment   VendorOrder?    @relation("CurrentAssignment", fields: [currentAssignmentId], references: [id], onDelete: SetNull)
 
+  /// GST invoice number, "INV/2627/00001", given when the order is confirmed
+  /// (lib/invoiceNumber). Null on unconfirmed orders and on orders confirmed
+  /// before invoicing existed.
+  invoiceNo  String?   @unique
+  invoicedAt DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -1386,4 +1392,10 @@ model CustomCakePhoto {
 model HiddenCustomCake {
   id        String   @id
   createdAt DateTime @default(now())
+}
+
+/// The last invoice serial issued in each financial year ("2627" = FY 2026-27).
+model InvoiceCounter {
+  fy   String @id
+  last Int
 }
