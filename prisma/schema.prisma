@@ -1368,3 +1368,22 @@ model DeliverySettings {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 }
+
+/// A photo the admin added to the /custom-cakes gallery (the built-in ones live in lib/customCakes.ts).
+model CustomCakePhoto {
+  id        String   @id @default(cuid())
+  /// "kids" | "weddings" | "celebrations", as in lib/customCakes CUSTOM_GROUPS.
+  group     String
+  /// A Vercel Blob URL.
+  url       String
+  alt       String
+  createdAt DateTime @default(now())
+
+  @@index([group, createdAt])
+}
+
+/// A built-in gallery photo (lib/customCakes.ts id) the admin removed. Deleting the row restores it.
+model HiddenCustomCake {
+  id        String   @id
+  createdAt DateTime @default(now())
+}

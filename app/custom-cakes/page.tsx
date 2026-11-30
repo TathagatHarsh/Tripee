@@ -4,7 +4,8 @@ import { QuoteButton } from "@/components/shop/QuoteButton";
 import { ShopFooter } from "@/components/shop/ShopFooter";
 import { ShopHeader } from "@/components/shop/ShopHeader";
 import { getBakeryInfo } from "@/lib/catalogData";
-import { CUSTOM_CAKES, CUSTOM_GROUPS } from "@/lib/customCakes";
+import { getCustomCakes } from "@/lib/customCakeData";
+import { CUSTOM_GROUPS } from "@/lib/customCakes";
 import { sBtn, sEyebrow } from "@/lib/shopUi";
 
 export const metadata: Metadata = {
@@ -25,7 +26,7 @@ const SIZES = "(min-width:1024px) 22vw, (min-width:640px) 30vw, 46vw";
  * the photo button opens the chat with a message that says one is coming.
  */
 export default async function CustomCakesPage() {
-  const bakery = await getBakeryInfo();
+  const [bakery, cakes] = await Promise.all([getBakeryInfo(), getCustomCakes()]);
   // The photo button and the gallery "Ask" tiles share one gate (QuoteButton.requestSheetData).
   const sendPhoto = () => (
     <QuoteButton phone={bakery.phone} className={sBtn("primary", "lg")}>
@@ -78,7 +79,7 @@ export default async function CustomCakesPage() {
               </div>
             </div>
             <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">
-              {CUSTOM_CAKES.filter((c) => c.group === group.id).map((cake) => (
+              {cakes.filter((c) => c.group === group.id).map((cake) => (
                 <CustomCakeTile key={cake.id} cake={cake} phone={bakery.phone} sizes={SIZES} />
               ))}
             </div>

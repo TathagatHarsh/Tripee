@@ -94,6 +94,7 @@ export const NAV: NavSection[] = [
        * changes the cake a customer sees.
        */
       { href: "/admin/cakes", label: "Cakes", icon: "cake", nested: true },
+      { href: "/admin/custom-cakes", label: "Custom cakes gallery", icon: "cake", nested: true },
       /* The builder's parts list; held back with the builder (app/admin/catalog/layout). */
       ...(BUILDER_ENABLED
         ? [{ href: "/admin/catalog", label: "Options & prices", icon: "pricing", nested: true }]

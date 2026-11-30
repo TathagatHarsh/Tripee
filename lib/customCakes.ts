@@ -14,12 +14,14 @@ export interface CustomCake {
   id: string;
   group: CustomGroup;
   alt: string;
-  width: number;
-  height: number;
+  width?: number;
+  height?: number;
   /** Photos are `/custom/<id>.webp`; videos are `/custom/<id>.mp4` with a `.poster.webp`. */
   video?: true;
   /** Retouched photos use a new URL to bypass cached originals. */
   retouched?: true;
+  /** A photo the admin uploaded (lib/customCakeData): its Blob URL, used instead of /custom/<id>. */
+  src?: string;
 }
 
 export const CUSTOM_GROUPS: { id: CustomGroup; title: string; blurb: string }[] = [
@@ -31,7 +33,6 @@ export const CUSTOM_GROUPS: { id: CustomGroup; title: string; blurb: string }[] 
 const P = 900, T = 1200, N = 675, V = { width: 576, height: 1024, video: true } as const;
 
 export const CUSTOM_CAKES: CustomCake[] = [
-  { id: "ballerina-pink-butterflies-front", group: "kids", width: 554, height: T, alt: "Pink and white ballerina birthday cake with butterfly decorations and pink, white and gold sugar balls, front view" },
   { id: "ballerina-pink-butterflies-angle", group: "kids", width: 554, height: T, alt: "Angled view of a pink and white ballerina cake with butterflies, piped ribbons and a gold Happy Birthday topper" },
   { id: "jungle-three-tier", retouched: true, group: "kids", width: P, height: T, alt: "Three-tier jungle cake for a fourth birthday with a lion, giraffe and elephants" },
   { id: "space-astronaut-moon", group: "kids", width: P, height: T, alt: "Two-tier blue space cake with an astronaut on a crescent moon" },
@@ -74,11 +75,11 @@ export const CUSTOM_CAKES: CustomCake[] = [
 /** The six the home page shows. */
 export const HOME_CUSTOM_IDS = ["jungle-three-tier", "engaged-three-tier-rings", "space-astronaut-moon", "sage-gold-drip", "unicorn-rainbow", "teddy-lilac-two-tier"];
 
-export const customSrc = (c: CustomCake) => `/custom/${c.id}${c.retouched ? "-name-free" : ""}.${c.video ? "mp4" : "webp"}`;
+export const customSrc = (c: CustomCake) => c.src ?? `/custom/${c.id}${c.retouched ? "-name-free" : ""}.${c.video ? "mp4" : "webp"}`;
 export const customPoster = (c: CustomCake) => `/custom/${c.id}.poster.webp`;
 
 /** The link an enquiry carries: the cake's photo (or video) itself, so the bakery sees exactly which one was meant. */
-export const customCakeLink = (c: CustomCake) => `${siteUrl()}${customSrc(c)}`;
+export const customCakeLink = (c: CustomCake) => c.src ?? `${siteUrl()}${customSrc(c)}`;
 
 /** The bakery's number as WhatsApp wants it, or null if the saved number is not a phone. */
 export const whatsappTo = (phone: string) => normalizePhone(phone);
