@@ -3,11 +3,11 @@
 import { useActionState, useEffect, useRef } from "react";
 import { useToast } from "@/components/admin/Toast";
 import { aBtn, aField, aLabel } from "@/components/admin/ui";
-import { CUSTOM_GROUPS } from "@/lib/customCakes";
 import type { ActionResult } from "@/app/admin/actions";
 import { addCustomCake } from "./actions";
 
-export function AddCustomCake() {
+/** `groups` comes from the page: lib/customCakes imports server-only code, so a client file cannot import it. */
+export function AddCustomCake({ groups }: { groups: { id: string; title: string }[] }) {
   const [result, action, pending] = useActionState<ActionResult | undefined, FormData>(addCustomCake, undefined);
   const { toast } = useToast();
   const formRef = useRef<HTMLFormElement>(null);
@@ -26,8 +26,8 @@ export function AddCustomCake() {
       </label>
       <label className="flex flex-col gap-1">
         <span className={aLabel}>Section</span>
-        <select name="group" required defaultValue={CUSTOM_GROUPS[0].id} className={aField("w-full max-w-prose")}>
-          {CUSTOM_GROUPS.map((g) => <option key={g.id} value={g.id}>{g.title}</option>)}
+        <select name="group" required defaultValue={groups[0].id} className={aField("w-full max-w-prose")}>
+          {groups.map((g) => <option key={g.id} value={g.id}>{g.title}</option>)}
         </select>
       </label>
       <label className="flex flex-col gap-1">

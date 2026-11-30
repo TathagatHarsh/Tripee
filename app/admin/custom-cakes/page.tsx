@@ -22,7 +22,7 @@ export default async function CustomCakesAdmin() {
       <PageHeader title="Custom cakes gallery" blurb="The photos on the Custom cakes page. New photos show first in their section. Removing one of the original photos hides it, and you can put it back." />
       <Card>
         <h2 className="mb-4 text-a-item">Add a photo</h2>
-        {hasImageStore() ? <AddCustomCake /> : <Notice tone="warn">{NO_IMAGE_STORE_MESSAGE}</Notice>}
+        {hasImageStore() ? <AddCustomCake groups={CUSTOM_GROUPS.map(({ id, title }) => ({ id, title }))} /> : <Notice tone="warn">{NO_IMAGE_STORE_MESSAGE}</Notice>}
       </Card>
       {CUSTOM_GROUPS.map((g) => (
         <Card key={g.id}>
