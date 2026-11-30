@@ -149,12 +149,25 @@ export async function createAdminQuote(input: NewCustomRequest, photo: Buffer | 
   }
 }
 
+/** After "Quote price", the admin's next bare number prices that request for this long. */
+const PRICE_PROMPT_MINUTES = 30;
+const WAITING = ["awaiting_quote", "no_bakery"] as const;
+
 /**
  * An admin's WhatsApp message about a custom request: a price sent as a reply to the request's
- * message (or with its CR- ref, or when only one is waiting), or "Can't do it" on it.
- * Undefined when the message is not about one; otherwise what to answer (null: nothing).
+ * message (or with its CR- ref, or after tapping its Quote price, or when only one is waiting),
+ * or "Can't do it" on it. Undefined when the message is not about one; otherwise what to answer (null: nothing).
  */
-export async function adminReply(from: string, msg: { text?: string | null; payload?: string | null; contextId?: string | null }): Promise<string | null | undefined> {
+export async function adminReply(from: string, msg: { id: string; text?: string | null; payload?: string | null; contextId?: string | null }): Promise<string | null | undefined> {
+  // "Quote price": ask for this request's price. The question is tied to the request, so the next
+  // bare number (or a reply to the question) prices it.
+  const quoteId = /^cq_quote:(\S+)$/.exec(msg.payload ?? "")?.[1];
+  if (quoteId) {
+    const r = await db.customRequest.findUnique({ where: { id: quoteId } });
+    if (!r || !canMoveCustom(r.status, "quoted")) return `${r?.ref ?? "That request"} is no longer waiting for a price.`;
+    await send(db, r, [from], `wa-reply:${msg.id}`, textMessage(`How much does the customer pay for *${r.ref}* in all, delivery included? Send just the number, e.g. 1800.`));
+    return null;
+  }
   const declineId = /^cq_no:(\S+)$/.exec(msg.payload ?? "")?.[1];
   if (declineId) {
     const r = await db.customRequest.findUnique({ where: { id: declineId }, select: { ref: true } });
@@ -168,11 +181,19 @@ export async function adminReply(from: string, msg: { text?: string | null; payl
   // A reply on a request's message is about that request: never let it fall through (an admin's phone may also be a customer's).
   if (!price) return quoted ? "Reply to the request with just the price the customer pays, e.g. 1800." : undefined;
   if (price.kind === "out_of_range") return "Send what the customer pays in rupees, e.g. 1800.";
-  let target = quoted?.customRequestId ? await db.customRequest.findUnique({ where: { id: quoted.customRequestId }, select: { id: true, ref: true } })
+  // The request whose Quote price this admin tapped last, while it still waits.
+  const prompted = !quoted && !price.ref
+    ? await db.notificationOutbox.findFirst({
+        where: { destination: from, dedupeKey: { startsWith: "wa-reply:" }, customRequest: { status: { in: [...WAITING] } }, createdAt: { gt: new Date(Date.now() - PRICE_PROMPT_MINUTES * 60_000) } },
+        orderBy: { createdAt: "desc" }, select: { customRequestId: true },
+      })
+    : null;
+  const pickedId = quoted?.customRequestId ?? prompted?.customRequestId;
+  let target = pickedId ? await db.customRequest.findUnique({ where: { id: pickedId }, select: { id: true, ref: true } })
     : price.ref ? await db.customRequest.findUnique({ where: { ref: price.ref }, select: { id: true, ref: true } })
     : null;
   if (!target && !price.ref) {
-    const open = await db.customRequest.findMany({ where: { status: { in: ["awaiting_quote", "no_bakery"] } }, select: { id: true, ref: true }, orderBy: { createdAt: "asc" }, take: 6 });
+    const open = await db.customRequest.findMany({ where: { status: { in: [...WAITING] } }, select: { id: true, ref: true }, orderBy: { createdAt: "asc" }, take: 6 });
     if (open.length > 1) return `Which request? Reply to its message with the price, or send *${rupees(price.paise)} ${open[0].ref}*. Waiting: ${open.map((r) => r.ref).join(", ")}`;
     target = open[0] ?? null;
   }

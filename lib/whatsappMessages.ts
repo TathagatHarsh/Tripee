@@ -170,7 +170,7 @@ export function updateMessage(ref: string, text: string): WhatsAppMessage {
 
 /**
  * To the admins: the customer's photo, the cake, who it is for and where, with an "Open in Google
- * Maps" button (the pin the customer chose) and "Cancel request". Replying to it with a price quotes it.
+ * Maps" button (the pin the customer chose), "Quote price" and "Cancel request". Replying to it with a price quotes it.
  */
 export function adminCustomRequestMessage(r: {
   id: string;
@@ -187,7 +187,7 @@ export function adminCustomRequestMessage(r: {
 }): WhatsAppMessage {
   return {
     type: "template",
-    name: "admin_custom_request",
+    name: "admin_custom_request_v2",
     components: [
       header(r.id),
       body(
@@ -200,7 +200,8 @@ export function adminCustomRequestMessage(r: {
       ),
       // The approved URL is https://www.google.com/maps/search/?api=1&query={{1}}
       { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: `${r.lat},${r.lng}` }] },
-      quickReply(1, `cq_no:${r.id}`),
+      quickReply(1, `cq_quote:${r.id}`),
+      quickReply(2, `cq_no:${r.id}`),
     ],
   };
 }
