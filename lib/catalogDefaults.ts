@@ -258,7 +258,7 @@ export const DEFAULT_ZONES: DeliveryZoneInfo[] = [
 export const DEFAULT_BAKERY: BakeryInfo = {
   name: "MakeYourCakes",
   phone: "+91 99897 91579",
-  email: "orders@makeyourcakes.com",
+  email: "hello@makeyourcakes.com",
   address: "Plot No 29, MLR Colony, Ahmedguda, Keesara Mandal, Medchal–Malkajgiri, Telangana 501301",
   hours: "Open every day, 10:00–21:00.",
   fssaiLicence: process.env.NEXT_PUBLIC_FSSAI_LICENCE ?? "",
