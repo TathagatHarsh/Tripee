@@ -17,6 +17,9 @@ describe("customRules", () => {
     for (const text of ["1200/-", "Rs.1,200/-", "₹1200.00", "1200 only", "Rs 1200/- only", "1200.0", "1200/="])
       expect(parseQuoteReply(text), text).toEqual({ kind: "quote", paise: 120000 });
     expect(parseQuoteReply("1200/- CR-AB12CD")).toEqual({ kind: "quote", paise: 120000, ref: "CR-AB12CD" });
+    // Admins type a few words around it too.
+    for (const text of ["Price is Rs.1200/-", "price: 1200", "Total 1200", "quote ₹1200", "Amount is 1200 only"])
+      expect(parseQuoteReply(text), text).toEqual({ kind: "quote", paise: 120000 });
   });
 
   it("caps quote expiry at 6h or the prep deadline", () => {

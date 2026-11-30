@@ -14,6 +14,7 @@ export function parseQuoteReply(text: string): QuoteReply | null {
   const ref = s.match(/\bcr-[a-z0-9]+\b/)?.[0];
   if (ref) s = s.replace(ref, "");
   // "Rs.1,200/- only" and "₹1200.00" are how prices are written here: whole rupees only.
+  s = s.replace(/\b(price|total|amount|quote|is)\b|:/g, ""); // "Price is 1800", "total: 1800"
   s = s.replace(/₹|rs\.?|inr|only|\/-|\/=|,|\s/g, "").replace(/\.0{1,2}$/, "");
   if (!/^\d+$/.test(s)) return null;
   const paise = Number(s) * 100;

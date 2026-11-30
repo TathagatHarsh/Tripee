@@ -132,6 +132,15 @@ describe.skipIf(!url)('custom requests priced by the admin on isolated PostgreSQ
     expect(textOf(all.filter(x => x.destination === CUSTOMER).at(-1)!)).toContain('No problem');
     expect(all.some(x => x.destination === ADMIN && textOf(x).includes('passed on'))).toBe(true);
   });
+  it("an admin who is also a customer: a reply on one request's message stays on that request, never relayed as the customer's", async () => {
+    const mine = await asked({ phone: '9000000001' }), r = await asked();
+    await handleInbound({ id: 'wamid.both1', from: ADMIN, text: 'Price is Rs.1800/-', contextId: `wamid.ask.${r.ref}` });
+    expect(await reload(r.id)).toMatchObject({ status: 'quoted', quotePaise: 180000 });
+    await handleInbound({ id: 'wamid.both2', from: ADMIN, text: 'Hi', contextId: `wamid.ask.${mine.ref}` });
+    expect(await reply('wamid.both2')).toContain('e.g. 1800');
+    expect((await rows(mine.id)).some(x => textOf(x).includes('says:'))).toBe(false);
+    expect((await reload(mine.id)).status).toBe('awaiting_quote');
+  });
   it('any other customer text goes to the admins', async () => {
     const r = await asked();
     await handleInbound({ id: 'wamid.haggle', from: CUSTOMER, text: 'can you do 1500?' });
