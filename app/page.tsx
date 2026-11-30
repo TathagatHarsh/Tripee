@@ -3,7 +3,8 @@ import Link from "next/link";
 import { BuilderComingSoon } from "@/components/shop/BuilderComingSoon";
 import { CakePhoto } from "@/components/shop/CakePhoto";
 import { CustomCakeTile } from "@/components/shop/CustomCakeTile";
-import { CUSTOM_CAKES, HOME_CUSTOM_IDS } from "@/lib/customCakes";
+import { getCustomCakes } from "@/lib/customCakeData";
+import { HOME_CUSTOM_IDS } from "@/lib/customCakes";
 import { ProductCard } from "@/components/shop/ProductCard";
 import { QuoteButton } from "@/components/shop/QuoteButton";
 import { ShopFooter } from "@/components/shop/ShopFooter";
@@ -30,10 +31,13 @@ export const metadata: Metadata = {
  * collection follows those four.
  */
 export default async function Home() {
-  const [catalog, cakes] = await Promise.all([
+  const [catalog, cakes, customCakes] = await Promise.all([
     getCatalogSnapshot(),
     listCakes(),
+    getCustomCakes(),
   ]);
+  /* The six picks, minus any the admin removed from the gallery. */
+  const homeCustom = HOME_CUSTOM_IDS.flatMap((id) => customCakes.filter((c) => c.id === id));
   const phone = catalog.bakery.phone;
   const hero =
     cakes.find((c) => c.isFeatured && cheapestVariant(c)) ??
@@ -168,10 +172,10 @@ export default async function Home() {
             </Link>
           </div>
           <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-6">
-            {HOME_CUSTOM_IDS.map((id) => (
+            {homeCustom.map((cake) => (
               <CustomCakeTile
-                key={id}
-                cake={CUSTOM_CAKES.find((c) => c.id === id)!}
+                key={cake.id}
+                cake={cake}
                 phone={phone}
                 sizes="(min-width:1024px) 15vw, (min-width:640px) 30vw, 46vw"
               />

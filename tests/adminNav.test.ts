@@ -33,6 +33,7 @@ describe("the admin sidebar", () => {
       ],
       [
         ["Cakes", "/admin/cakes"],
+        ["Custom cakes gallery", "/admin/custom-cakes"],
         // "Options & prices" is held back with the 3D builder (NEXT_PUBLIC_BUILDER_ENABLED).
       ],
       [
@@ -47,7 +48,7 @@ describe("the admin sidebar", () => {
     // Routes are regrouped and relabelled, never moved.
     const before = [
       "/admin", "/admin/orders", "/admin/orders/today", "/admin/custom-requests",
-      "/admin/payments", "/admin/vendors", "/admin/inventory", "/admin/cakes",
+      "/admin/payments", "/admin/vendors", "/admin/inventory", "/admin/cakes", "/admin/custom-cakes",
       "/admin/catalog", "/admin/settings", "/admin/delivery", "/admin/staff",
     ];
     for (const href of HREFS) expect(before, href).toContain(href);
