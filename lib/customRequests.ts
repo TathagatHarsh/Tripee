@@ -160,13 +160,14 @@ export async function adminReply(from: string, msg: { text?: string | null; payl
     const r = await db.customRequest.findUnique({ where: { id: declineId }, select: { ref: true } });
     return r && (await cancelCustomRequest(declineId)) ? `Order no. ${r.ref} has been cancelled and the customer has been informed.` : "That request is already closed.";
   }
-  const price = parseQuoteReply(msg.text ?? "");
-  if (!price) return undefined;
-  if (price.kind === "out_of_range") return "Send what the customer pays in rupees, e.g. 1800.";
   // Which request: the one whose message this replies to, else the typed ref, else the only one waiting.
   const quoted = msg.contextId
     ? await db.notificationOutbox.findFirst({ where: { providerMessageId: msg.contextId, customRequestId: { not: null } }, select: { customRequestId: true } })
     : null;
+  const price = parseQuoteReply(msg.text ?? "");
+  // A reply on a request's message is about that request: never let it fall through (an admin's phone may also be a customer's).
+  if (!price) return quoted ? "Reply to the request with just the price the customer pays, e.g. 1800." : undefined;
+  if (price.kind === "out_of_range") return "Send what the customer pays in rupees, e.g. 1800.";
   let target = quoted?.customRequestId ? await db.customRequest.findUnique({ where: { id: quoted.customRequestId }, select: { id: true, ref: true } })
     : price.ref ? await db.customRequest.findUnique({ where: { ref: price.ref }, select: { id: true, ref: true } })
     : null;
