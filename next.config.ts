@@ -56,11 +56,13 @@ const nextConfig: NextConfig = {
 
           /* This is a cake shop. It has never asked for a camera, a microphone
              or a location, and saying so denies them to anything embedded too.
-             `payment=()` is listed on purpose: no gateway exists yet, and when
-             Razorpay arrives this line is the one to revisit first. */
+             Payment is allowed for this site and Razorpay's checkout frames only,
+             so its wallet and UPI app options can use the browser's payment
+             features. */
           {
             key: "Permissions-Policy",
-            value: "camera=(), microphone=(), geolocation=(self), payment=(), usb=()",
+            value:
+              'camera=(), microphone=(), geolocation=(self), payment=(self "https://api.razorpay.com" "https://checkout.razorpay.com"), usb=()',
           },
 
           /* Two years, subdomains included, no `preload`. Preloading is a
