@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 vi.mock('../lib/db', () => ({ db: {} }));
 vi.mock('../lib/assignment', () => ({ respondToAssignment: vi.fn(), moveFulfillment: vi.fn(), AssignmentConflict: class extends Error {} }));
-import { parseInbound, pickTarget, type OpenRow } from '../lib/whatsappInbound';
+import { parseAdminCommand, parseInbound, pickOrderToMove, pickTarget, type OpenRow } from '../lib/whatsappInbound';
 
 describe('parseInbound', () => {
   it.each([
@@ -30,5 +30,30 @@ describe('pickTarget', () => {
     expect(pickTarget('deliver', [row('d', 'MC-4', 'ACCEPTED', 'handed_over', 'out_for_delivery')])).toMatchObject({ kind: 'one' });
     expect(pickTarget('deliver', [row('d', 'MC-4', 'ACCEPTED', 'handed_over', 'in_kitchen')])).toEqual({ kind: 'none' });
     expect(pickTarget('deliver', [row('d', 'MC-4', 'ACCEPTED', 'ready', 'in_kitchen')])).toEqual({ kind: 'none' });
+  });
+});
+
+describe('parseAdminCommand', () => {
+  it.each([
+    ['Out for delivery MC-AB12', { to: 'out_for_delivery', ref: 'MC-AB12' }], ['dispatched', { to: 'out_for_delivery' }],
+    ['Delivered ✅', { to: 'delivered' }], ['delivered mc-x9', { to: 'delivered', ref: 'MC-X9' }], ['Baking', { to: 'in_kitchen' }],
+    ['started MC-1', { to: 'in_kitchen', ref: 'MC-1' }], ['on the way', { to: 'out_for_delivery' }],
+  ])('parses %j', (text, want) => expect(parseAdminCommand(text)).toEqual(want));
+  it.each(['1800', 'hello', 'accept', '', null])('ignores %j', (text) => expect(parseAdminCommand(text)).toBeNull());
+});
+
+describe('pickOrderToMove', () => {
+  const rows = [{ ref: 'MC-A', status: 'confirmed' }, { ref: 'MC-B', status: 'in_kitchen' }, { ref: 'MC-C', status: 'out_for_delivery' }] as const;
+  it('without a ref, only orders one step away count', () => {
+    expect(pickOrderToMove('delivered', [...rows])).toEqual({ kind: 'one', row: rows[2] });
+    expect(pickOrderToMove('out_for_delivery', [...rows])).toEqual({ kind: 'one', row: rows[1] });
+    expect(pickOrderToMove('in_kitchen', [rows[1]])).toEqual({ kind: 'none' });
+  });
+  it('two orders one step away asks which', () => {
+    expect(pickOrderToMove('in_kitchen', [rows[0], { ref: 'MC-D', status: 'confirmed' }])).toEqual({ kind: 'many', refs: ['MC-A', 'MC-D'] });
+  });
+  it('with a ref, any earlier step moves forward; a later one does not', () => {
+    expect(pickOrderToMove('delivered', [...rows], 'MC-A')).toEqual({ kind: 'one', row: rows[0] });
+    expect(pickOrderToMove('in_kitchen', [...rows], 'MC-C')).toEqual({ kind: 'none' });
   });
 });

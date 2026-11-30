@@ -1,9 +1,10 @@
 import "server-only";
 import type { AssignmentStatus, OrderStatus, VendorOrderStatus } from "@prisma/client";
-import { AssignmentConflict, moveFulfillment, respondToAssignment } from "./assignment";
+import { adminKitchen, AssignmentConflict, moveFulfillment, respondToAssignment } from "./assignment";
 import { adminReply, customerReply } from "./customRequests";
 import { db } from "./db";
 import { log } from "./log";
+import { STATUS_LABEL } from "./orders";
 import { handOver, vendorDeliveryMove } from "./vendorTransition";
 import { VENDOR_STATUS_LABEL } from "./vendors";
 import { adminNumbers, normalizePhone, sendWhatsApp } from "./whatsapp";
@@ -51,6 +52,61 @@ export function pickTarget(action: InboundAction, rows: OpenRow[], ref?: string)
   return hits.length === 1 ? { kind: "one", row: hits[0] } : { kind: "many", refs: hits.map((r) => r.ref) };
 }
 
+/*
+ * ADMIN_KITCHEN: the admin bakes and delivers, so an admin number can move an order by typing
+ * "baking", "out for delivery" or "delivered", with the order number when more than one fits.
+ * No template is needed: the admin wrote first, which opens the reply window.
+ */
+type AdminStep = "in_kitchen" | "out_for_delivery" | "delivered";
+export interface AdminCommand { to: AdminStep; ref?: string }
+const ADMIN_WORDS: Record<string, AdminStep> = {
+  baking: "in_kitchen", start: "in_kitchen", started: "in_kitchen", preparing: "in_kitchen", "in kitchen": "in_kitchen",
+  "out for delivery": "out_for_delivery", out: "out_for_delivery", dispatched: "out_for_delivery", "on the way": "out_for_delivery",
+  delivered: "delivered",
+};
+const ADMIN_REPLY_WORD: Record<AdminStep, string> = { in_kitchen: "baking", out_for_delivery: "out for delivery", delivered: "delivered" };
+const STEPS: OrderStatus[] = ["confirmed", "in_kitchen", "out_for_delivery", "delivered"];
+const ADMIN_HELP = "Reply *baking*, *out for delivery* or *delivered*, with the order number if more than one order fits, e.g. delivered MC-1234.";
+
+export function parseAdminCommand(text: string | null | undefined): AdminCommand | null {
+  const t = (text ?? "").toLowerCase();
+  const ref = /\bmc-[a-z0-9]+\b/i.exec(t)?.[0];
+  const words = t.replace(/\bmc-[a-z0-9]+\b/gi, " ").replace(/[^a-z ]/g, " ").replace(/ +/g, " ").trim();
+  const to = ADMIN_WORDS[words];
+  if (!to) return null;
+  return ref ? { to, ref: ref.toUpperCase() } : { to };
+}
+
+/** With a ref, any earlier step walks forward. Without one, only orders one step away count. */
+export function pickOrderToMove<R extends { ref: string; status: OrderStatus }>(to: AdminStep, rows: R[], ref?: string):
+  { kind: "one"; row: R } | { kind: "none" } | { kind: "many"; refs: string[] } {
+  const goal = STEPS.indexOf(to);
+  const hits = rows.filter((r) => {
+    const at = STEPS.indexOf(r.status);
+    return ref ? r.ref === ref && at >= 0 && at < goal : at === goal - 1;
+  });
+  if (hits.length === 0) return { kind: "none" };
+  return hits.length === 1 ? { kind: "one", row: hits[0] } : { kind: "many", refs: hits.map((r) => r.ref) };
+}
+
+async function adminOrderMove(cmd: AdminCommand): Promise<{ orderId?: string; text: string }> {
+  const word = ADMIN_REPLY_WORD[cmd.to];
+  const rows = await db.order.findMany({
+    where: { currentAssignmentId: null, status: { in: ["confirmed", "in_kitchen", "out_for_delivery"] }, ...(cmd.ref ? { ref: cmd.ref } : {}) },
+    select: { id: true, ref: true, status: true }, orderBy: { ref: "asc" },
+  });
+  const target = pickOrderToMove(cmd.to, rows, cmd.ref);
+  if (target.kind === "none")
+    return { text: cmd.ref ? `${cmd.ref} can't be marked ${STATUS_LABEL[cmd.to].toLowerCase()} now. Check it on the admin page.` : `No order is waiting for that. Add the order number, e.g. *${word} MC-1234*.` };
+  if (target.kind === "many") return { text: `Which order? Reply *${word} ${target.refs[0]}*. Waiting: ${target.refs.join(", ")}` };
+  const { id, ref, status } = target.row;
+  const { applyStatusTransition } = await import("./orderTransition");
+  // One step at a time, so every step's customer message and history row is written as on the admin page.
+  for (let i = STEPS.indexOf(status) + 1; i <= STEPS.indexOf(cmd.to); i++)
+    if (!(await applyStatusTransition(ref, STEPS[i], null))) return { orderId: id, text: NOT_POSSIBLE(ref) };
+  return { orderId: id, text: `✅ ${ref}: ${STATUS_LABEL[cmd.to]}` };
+}
+
 /** `contextId`: the id of our message this one replies to, when it is a reply. */
 export interface InboundMessage { id: string; from: string; text?: string | null; payload?: string | null; contextId?: string | null }
 
@@ -74,6 +130,11 @@ export async function handleInbound(msg: InboundMessage): Promise<void> {
   // an admin number falls through, since an admin's phone may also be a bakery's.
   if (adminNumbers().includes(from)) {
     if (await db.notificationOutbox.findUnique({ where: { dedupeKey: `wa-reply:${msg.id}:${from}` }, select: { id: true } })) return;
+    const command = adminKitchen() && !msg.payload ? parseAdminCommand(msg.text) : null;
+    if (command) {
+      const { orderId, text } = await adminOrderMove(command);
+      return void (await queueWhatsApp(db, { orderId, kind: "status_changed", to: [from], dedupeKey: `wa-reply:${msg.id}`, message: textMessage(text) }));
+    }
     const answer = await adminReply(from, msg);
     if (answer !== undefined) {
       if (answer) await queueWhatsApp(db, { kind: "custom_request", to: [from], dedupeKey: `wa-reply:${msg.id}`, message: textMessage(answer) });
@@ -85,7 +146,7 @@ export async function handleInbound(msg: InboundMessage): Promise<void> {
   if (vendors.length === 0 && (await customerReply(from, msg.text ?? null, msg.payload ?? null, msg.id))) return;
   if (vendors.length === 0)
     return say(from, adminNumbers().includes(from)
-      ? "This number only sends updates. Use the admin page to act on orders."
+      ? adminKitchen() ? ADMIN_HELP : "This number only sends updates. Use the admin page to act on orders."
       : "This number is for MakeYourCakes bakery partners. For your order, use the link in your confirmation.");
   if (vendors.length > 1) return say(from, "This number is linked to more than one bakery. Please contact the admin.");
   const vendorId = vendors[0].id;

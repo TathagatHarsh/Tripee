@@ -33,6 +33,20 @@ If the word fits one order, it applies. If it fits none, the bakery is told so. 
 
 Bakery phones are matched to the sender after cleaning them up. Spaces, `+91` and a leading `0` are all fine. Each active bakery needs its own number. If two active bakeries share one, WhatsApp replies from it do nothing except ask them to contact the admin. Set phones in `/admin/vendors`. Adding or changing a bakery number there needs the 6-digit WhatsApp code the bakery receives (the admin taps Send code, the bakery reads it out, the admin types it before saving). Numbers saved before this change aren't re-checked, and where WhatsApp isn't configured the check is skipped.
 
+## Admin kitchen (`ADMIN_KITCHEN=true`)
+
+While the admin bakes and delivers every order, no bakery gets any WhatsApp message. The admin numbers get the new-order template and an update at every step. The customer gets their usual four messages.
+
+An admin number can move an order by typing:
+
+| Type | Order moves to | Customer hears |
+|---|---|---|
+| `baking` (or `started`, `preparing`) | In the kitchen | nothing |
+| `out for delivery` (or `dispatched`, `on the way`) | Out for delivery | "on the way" |
+| `delivered` | Delivered | "delivered" |
+
+Not case-sensitive. Without an order number, only an order one step away counts (`delivered` finds the one order that is out for delivery). With `MC-XXXX`, the order walks forward through each step, and each step sends its usual message. Cancelling stays on the admin page. The reply is "✅ MC-XXXX: Out for delivery", or a question when more than one order fits. Anything else from an admin number gets a one-line help reply, except a price reply to a custom-cake request, which works as before.
+
 ## Environment variables
 
 | Variable | What it is |

@@ -254,6 +254,38 @@ describe.skipIf(!url)('WhatsApp messages for every order step on isolated Postgr
       expect(directTexts()).toEqual(['This number is for MakeYourCakes bakery partners. For your order, use the link in your confirmation.']);
     });
   });
+  describe('admin kitchen: the admin moves orders by replying', () => {
+    const adminReplies = async (orderId: string) => (await wa(orderId)).filter(r => r.destination === ADMIN && (r.payload as { type: string }).type === 'text').map(r => (r.payload as { body: string }).body);
+    async function kitchenOrder() {
+      vi.stubEnv('ADMIN_KITCHEN', 'true');
+      const { order } = await fixture(true, 0);
+      const ref = `MC-T${Date.now()}${++serial}`;
+      await db.order.update({ where: { id: order.id }, data: { ref, customerPhone: '99887 76655' } });
+      orderRefs.push(ref);
+      return { ...order, ref };
+    }
+    it('out for delivery then delivered moves the order and tells the customer', async () => {
+      const order = await kitchenOrder();
+      await handleInbound({ id: 'wamid.k1', from: ADMIN, text: `Out for delivery ${order.ref}` });
+      expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('out_for_delivery');
+      await handleInbound({ id: 'wamid.k2', from: ADMIN, text: `delivered ${order.ref}` });
+      expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('delivered');
+      expect(await customerTemplates(order.id)).toEqual(['customer_out_for_delivery', 'customer_order_delivered']);
+      expect(await adminReplies(order.id)).toEqual([`✅ ${order.ref}: Out for delivery`, `✅ ${order.ref}: Delivered`]);
+    });
+    it('a re-delivered message acts once', async () => {
+      const order = await kitchenOrder();
+      for (let i = 0; i < 2; i++) await handleInbound({ id: 'wamid.k3', from: ADMIN, text: `baking ${order.ref}` });
+      expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('in_kitchen');
+      expect(await adminReplies(order.id)).toEqual([`✅ ${order.ref}: In the kitchen`]);
+    });
+    it('without admin kitchen the admin number still only gets updates', async () => {
+      const order = await kitchenOrder();
+      vi.stubEnv('ADMIN_KITCHEN', 'false');
+      await handleInbound({ id: 'wamid.k4', from: ADMIN, text: `delivered ${order.ref}` });
+      expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('confirmed');
+    });
+  });
   it('queues the confirmation email when a pickup order is confirmed', async () => {
     vi.stubEnv('RESEND_API_KEY', 're_test');
     const { order } = await fixture(true, 1);
