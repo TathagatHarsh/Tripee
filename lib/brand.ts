@@ -14,6 +14,9 @@ export function publicBakeryBrand(bakery: BakeryInfo): BakeryInfo {
     name: /^make\s*(?:my\s*cake|your\s*cakes)$/i.test(bakery.name.trim())
       ? "MakeYourCakes"
       : bakery.name,
-    email: bakery.email.replace(/@(?:makemycake\.(?:com|example)|makeyourcakes\.example)$/i, "@makeyourcakes.com"),
+    // Our own domains always show the one inbox customers can reach; orders@ only sends.
+    email: /@(?:makemycake|makeyourcakes)\.(?:com|example)$/i.test(bakery.email.trim())
+      ? "hello@makeyourcakes.com"
+      : bakery.email,
   };
 }
