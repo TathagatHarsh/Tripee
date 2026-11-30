@@ -111,14 +111,15 @@ describe('queueWhatsApp', () => {
 
 describe('custom cake builders', () => {
   const dueAt = new Date('2026-10-10T10:30:00Z');
-  it('adminCustomRequestMessage: photo, cake, customer and address, a Maps pin button and Cancel request', () => {
+  it('adminCustomRequestMessage: photo, cake, customer and address, a Maps pin button, Quote price and Cancel request', () => {
     const m = adminCustomRequestMessage({ id: 'cr1', ref: 'CR-ABC234', sizeKg: '1.5', flavour: 'Mango', cakeMessage: 'Happy\nBirthday', dueAt,
       name: 'Asha', phone: '919822200000', address: 'Road 1, Hyderabad 500034', lat: 17.4639, lng: 78.3671 });
-    expect(m).toEqual({ type: 'template', name: 'admin_custom_request', components: [
+    expect(m).toEqual({ type: 'template', name: 'admin_custom_request_v2', components: [
       { type: 'header', parameters: [{ type: 'image', image: { link: photoUrl('cr1') } }] },
       { type: 'body', parameters: ['CR-ABC234', '1.5 kg · Mango', 'Happy Birthday', 'Sat 10 Oct, 4:00 pm', 'Asha · +91 98222 00000', 'Road 1, Hyderabad 500034'].map((text) => ({ type: 'text', text })) },
       { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: '17.4639,78.3671' }] },
-      { type: 'button', sub_type: 'quick_reply', index: '1', parameters: [{ type: 'payload', payload: 'cq_no:cr1' }] },
+      { type: 'button', sub_type: 'quick_reply', index: '1', parameters: [{ type: 'payload', payload: 'cq_quote:cr1' }] },
+      { type: 'button', sub_type: 'quick_reply', index: '2', parameters: [{ type: 'payload', payload: 'cq_no:cr1' }] },
     ] });
     expect(bodyTexts(adminCustomRequestMessage({ id: 'c', ref: 'R', sizeKg: '1', flavour: 'f', cakeMessage: null, dueAt, name: 'A', phone: '919822200000', address: 'x', lat: 1, lng: 2 }))[2]).toBe('-');
   });

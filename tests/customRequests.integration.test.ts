@@ -56,7 +56,7 @@ describe.skipIf(!url)('custom requests priced by the admin on isolated PostgreSQ
     expect(r).toMatchObject({ status: 'awaiting_quote', vendorId: null });
     const all = await rows(r.id);
     expect(all.map(x => x.destination).sort()).toEqual([ADMIN, ADMIN2]);
-    expect(all[0].payload).toMatchObject({ type: 'template', name: 'admin_custom_request' });
+    expect(all[0].payload).toMatchObject({ type: 'template', name: 'admin_custom_request_v2' });
     // Admins only, so the customer's number and street are in it, and the Maps button carries the pin.
     expect(textOf(all[0])).toContain('Asha · +91 98222 00000'); expect(textOf(all[0])).toContain('12 Secret Street, Hyderabad 500001');
     expect(textOf(all[0])).toContain('"text":"13.6,77.6"');
@@ -110,6 +110,28 @@ describe.skipIf(!url)('custom requests priced by the admin on isolated PostgreSQ
     await handleInbound(msg); await handleInbound(msg);
     expect((await rows(r.id)).filter(x => x.destination === CUSTOMER)).toHaveLength(1);
     expect(await db.notificationOutbox.count({ where: { dedupeKey: { startsWith: 'wa-reply:wamid.r7' } } })).toBe(1);
+  });
+  it('Quote price: the admin is asked for that request\'s price, and the next bare number prices it, even with others waiting', async () => {
+    const first = await asked(), second = await asked();
+    const tap = { id: 'wamid.qp1', from: ADMIN, text: 'Quote price', payload: `cq_quote:${second.id}` };
+    await handleInbound(tap); await handleInbound(tap); // Meta redelivers: one prompt
+    const prompts = (await rows(second.id)).filter(x => x.dedupeKey.startsWith('wa-reply:wamid.qp1'));
+    expect(prompts.map(x => x.destination)).toEqual([ADMIN]);
+    expect(textOf(prompts[0])).toContain(`How much does the customer pay for *${second.ref}*`);
+    await handleInbound({ id: 'wamid.qp2', from: ADMIN, text: '1800' });
+    expect(await reload(second.id)).toMatchObject({ status: 'quoted', quotePaise: 180000 });
+    expect((await reload(first.id)).status).toBe('awaiting_quote');
+    // Once priced, the prompt no longer picks it: a bare number asks which again.
+    const third = await asked();
+    await handleInbound({ id: 'wamid.qp3', from: ADMIN, text: '1500' });
+    expect(await reply('wamid.qp3')).toContain('Which request?');
+    expect((await reload(third.id)).status).toBe('awaiting_quote');
+  });
+  it('Quote price on a request that is no longer waiting says so and asks nothing', async () => {
+    const r = await asked();
+    await cancelCustomRequest(r.id);
+    await handleInbound({ id: 'wamid.qp4', from: ADMIN, text: 'Quote price', payload: `cq_quote:${r.id}` });
+    expect(await reply('wamid.qp4')).toContain(`${r.ref} is no longer waiting for a price`);
   });
   it("the admin's Can't do it cancels the request and tells the customer", async () => {
     const r = await asked();
