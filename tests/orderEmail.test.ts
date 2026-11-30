@@ -87,6 +87,25 @@ describe('queueOrderConfirmationEmail', () => {
     expect(arg.update).toEqual({});
     expect(arg.create).toMatchObject({ orderId: 'o1', kind: 'new_order', channel: 'email', destination: 'asha@example.com' });
     expect(arg.create.payload.subject).toContain('is confirmed');
+    expect(arg.create.payload).not.toHaveProperty('invoiceOrderId');
+  });
+
+  it('names the invoice in the payload and the text when the order has one', async () => {
+    vi.stubEnv('RESEND_API_KEY', 're_test');
+    order.customerEmail = 'asha@example.com';
+    order.invoiceNo = 'INV/2627/00008';
+    await queueOrderConfirmationEmail(tx as never, 'o1');
+    const arg = (tx.notificationOutbox.upsert.mock.calls.at(-1) as unknown as [{ create: { payload: { text: string; invoiceOrderId?: string } } }])[0];
+    expect(arg.create.payload.invoiceOrderId).toBe('o1');
+    expect(arg.create.payload.text).toContain('Your invoice INV/2627/00008 is attached.');
+  });
+});
+
+describe('invoice line', () => {
+  it('appears only with an invoice number', () => {
+    expect(orderConfirmationEmail({ ...facts, invoiceNo: 'INV/2627/00008' }).text).toContain('Your invoice INV/2627/00008 is attached.');
+    expect(orderConfirmationEmail({ ...facts, invoiceNo: 'INV/2627/00008' }).html).toContain('Your invoice INV/2627/00008 is attached.');
+    expect(orderConfirmationEmail(facts).text).not.toContain('invoice');
   });
 });
 

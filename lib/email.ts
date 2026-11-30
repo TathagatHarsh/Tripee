@@ -1,5 +1,6 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
+import { loadInvoicePdf } from "./invoiceLoad";
 
 /** Replies to automated order email go to the inbox a person reads. */
 const REPLY_TO = "hello@makeyourcakes.com";
@@ -14,7 +15,15 @@ export async function sendEmail(row: { id: string; destination: string | null; p
   const from = process.env.EMAIL_FROM;
   if (!key || !from) throw new Error("email_provider_unconfigured");
   if (!row.destination) throw new Error("email_destination_missing");
-  const { subject, text, html } = row.payload as { subject: string; text: string; html: string };
+  const { subject, text, html, invoiceOrderId } = row.payload as { subject: string; text: string; html: string; invoiceOrderId?: string };
+
+  // Rendered now rather than stored in the row: the order is frozen, so every attempt attaches the same bytes.
+  let attachments: { filename: string; content: string }[] | undefined;
+  if (invoiceOrderId) {
+    const invoice = await loadInvoicePdf({ id: invoiceOrderId }, "system");
+    if (!invoice) throw new Error("email_invoice_missing");
+    attachments = [{ filename: invoice.filename, content: Buffer.from(invoice.bytes).toString("base64") }];
+  }
 
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -23,7 +32,7 @@ export async function sendEmail(row: { id: string; destination: string | null; p
       authorization: `Bearer ${key}`,
       "idempotency-key": row.id,
     },
-    body: JSON.stringify({ from, to: [row.destination], reply_to: REPLY_TO, subject, text, html }),
+    body: JSON.stringify({ from, to: [row.destination], reply_to: REPLY_TO, subject, text, html, ...(attachments ? { attachments } : {}) }),
     cache: "no-store",
     signal: AbortSignal.timeout(10_000),
   });
