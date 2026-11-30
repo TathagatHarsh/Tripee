@@ -1,5 +1,7 @@
 import "server-only";
 import type { OrderStatus, Prisma } from "@prisma/client";
+import { db } from "./db";
+import { MAX_ATTEMPTS } from "./notifications";
 import { UNDELIVERABLE } from "./orders";
 import { adminNumbers, normalizePhone, siteUrl, whatsappConfigured, type WhatsAppMessage } from "./whatsapp";
 import { adminNewOrderMessage, customerCancelledMessage, customerConfirmedMessage, customerDeliveredMessage, customerOutForDeliveryMessage, offerMessage, orderContacts, queueWhatsApp, updateMessage, type OrderFacts } from "./whatsappMessages";
@@ -65,6 +67,26 @@ export async function whatsappNoBakery(tx: Tx, orderId: string, dedupeKey: strin
   if (!whatsappConfigured()) return;
   const r = await ref(tx, orderId);
   await tellAdmin(tx, orderId, null, dedupeKey, r, `⚠️ No vendor can take this order. Assign it at ${siteUrl()}/admin/orders/${r}`);
+}
+
+/**
+ * Meta accepted a message, then reported it undeliverable (131047: outside the 24-hour window,
+ * 131026: not on WhatsApp, 131053: the header photo couldn't be fetched). The row is failed, not
+ * sent, and when a customer or bakery missed an order's message the admins are asked to call.
+ */
+export async function markDeliveryFailed(providerMessageId: string, code: number | undefined): Promise<void> {
+  const row = await db.notificationOutbox.findFirst({
+    where: { providerMessageId, channel: "whatsapp" },
+    select: { id: true, destination: true, orderId: true, customRequestId: true, order: { select: { ref: true } }, customRequest: { select: { ref: true } } },
+  });
+  if (!row) return;
+  await db.notificationOutbox.update({ where: { id: row.id }, data: { status: "failed", attempts: MAX_ATTEMPTS, lastError: `whatsapp_delivery_failed_${code ?? "unknown"}` } });
+  const ref = row.order?.ref ?? row.customRequest?.ref;
+  if (!ref || !row.destination || adminNumbers().includes(row.destination)) return;
+  await queueWhatsApp(db, {
+    orderId: row.orderId, customRequestId: row.customRequestId, kind: "status_changed", to: adminNumbers(), dedupeKey: `wa-failed:${row.id}`,
+    message: updateMessage(ref, `a WhatsApp message to +${row.destination} could not be delivered (Meta error ${code ?? "unknown"}). Please call them`),
+  });
 }
 
 export async function whatsappNewOrder(tx: Tx, orderId: string) {

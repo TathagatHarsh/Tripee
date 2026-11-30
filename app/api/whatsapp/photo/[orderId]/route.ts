@@ -12,7 +12,7 @@ const xmlEscape = (s: string) =>
 async function convert(src: string): Promise<Buffer | null> {
   // Same hosts the bakery photo download allows (app/api/orders/[ref]/photo): this site or the catalogue's blob store.
   const url = new URL(src, siteUrl());
-  const sameSite = src.startsWith("/") && !src.startsWith("//");
+  const sameSite = url.origin === new URL(siteUrl()).origin; // also refuses "/\\evil.com", which URL resolves off-site
   const blob = url.protocol === "https:" && url.hostname.endsWith(".public.blob.vercel-storage.com");
   if (!sameSite && !blob) return null;
   try {

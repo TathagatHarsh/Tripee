@@ -9,8 +9,10 @@ vi.mock("next/server", async (importOriginal) => ({
 vi.mock("@/lib/whatsappInbound", () => ({ handleInbound: vi.fn() }));
 vi.mock("@/lib/notifications", () => ({ dispatchPendingNotifications: vi.fn() }));
 vi.mock("@/lib/log", () => ({ log: vi.fn() }));
+vi.mock("@/lib/whatsappEvents", () => ({ markDeliveryFailed: vi.fn() }));
 
 import { log } from "@/lib/log";
+import { markDeliveryFailed } from "@/lib/whatsappEvents";
 import { dispatchPendingNotifications } from "@/lib/notifications";
 import { handleInbound } from "@/lib/whatsappInbound";
 import { GET, POST } from "@/app/api/whatsapp/webhook/route";
@@ -111,6 +113,8 @@ describe("POST", () => {
     expect(res.status).toBe(200);
     expect(log).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledWith("error", "whatsapp_delivery_failed", { id: "wamid.9", recipient: "…3210", code: 131026 });
+    expect(markDeliveryFailed).toHaveBeenCalledTimes(1);
+    expect(markDeliveryFailed).toHaveBeenCalledWith("wamid.9", 131026);
     expect(handleInbound).not.toHaveBeenCalled();
   });
 

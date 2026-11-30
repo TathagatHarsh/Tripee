@@ -119,6 +119,8 @@ export async function adminQuote(requestId: string, totalPaise: number, tell: st
     await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`checkout:custom:${requestId}`}))`;
     const r = await locked(tx, requestId);
     if (correct && r?.status === "quoted" && r.quotePaise !== null) {
+      // The same price again is a redelivered message (or a slip): the customer must not get a second quote.
+      if (totalPaise === r.quotePaise) return { ok: false, message: `the customer already has the ₹${rupees(totalPaise)} quote.` };
       if (await tx.checkoutAttempt.findUnique({ where: { id: `custom:${r.id}` }, select: { id: true } }))
         return { ok: false, message: "the customer has already opened payment, so the price can't change. Use Cancel request if it's wrong." };
       const res = await quote(tx, r, totalPaise, rules, tell, r.quotePaise);
@@ -200,11 +202,14 @@ export async function adminReply(from: string, msg: { id: string; text?: string 
     : null;
   const price = parseQuoteReply(msg.text ?? "");
   // A reply on a request's message is about that request: never let it fall through (an admin's phone may also be a customer's).
-  if (!price) return quoted ? "Reply with just the price the customer pays, e.g. 1800." : undefined;
+  if (!price) return quoted ? "Reply with just the price the customer pays, e.g. 1800."
+    : /\bcr-[a-z0-9]+\b/i.test(msg.text ?? "") ? "Send the order number and the price in whole rupees, e.g. *CR-AB12CD 1800*." : undefined;
   if (price.kind === "out_of_range") return "Send what the customer pays in rupees, e.g. 1800.";
-  const target = quoted?.customRequestId ? await db.customRequest.findUnique({ where: { id: quoted.customRequestId }, select: CAKE })
-    : price.ref ? await db.customRequest.findUnique({ where: { ref: price.ref }, select: CAKE })
-    : null;
+  const replied = quoted?.customRequestId ? await db.customRequest.findUnique({ where: { id: quoted.customRequestId }, select: CAKE }) : null;
+  // Replying on one request's message with another's number: either could be the slip, so price neither.
+  if (replied && price.ref && price.ref !== replied.ref)
+    return `You replied on ${replied.ref} but typed ${price.ref}, so nothing was sent. Send *${price.ref} ${price.paise / 100}* without replying, or reply on ${price.ref}'s message.`;
+  const target = replied ?? (price.ref ? await db.customRequest.findUnique({ where: { ref: price.ref }, select: CAKE }) : null);
   if (!target) {
     if (price.ref) return `No custom request ${price.ref}. Check the order number.`;
     const open = await db.customRequest.findMany({ where: { status: { in: [...WAITING] } }, select: CAKE, orderBy: { createdAt: "asc" }, take: 6 });
@@ -212,14 +217,17 @@ export async function adminReply(from: string, msg: { id: string; text?: string 
     return `Send the order number with the price, e.g. *${open[0].ref} ${price.paise / 100}*. Waiting: ${open.map((r) => `${r.ref} (${cake(r)} · ${formatDue(r.dueAt)})`).join(", ")}`;
   }
   const res = await adminQuote(target.id, price.paise, adminNumbers().filter((n) => n !== from), { correct: true });
-  if (!res.ok) return `${target.ref}: ${res.message}`;
-  return res.previousPaise !== undefined
+  const answer = !res.ok ? `${target.ref}: ${res.message}`
+    : res.previousPaise !== undefined
     ? `✅ ${target.ref} (${cake(target)}): price changed from ₹${rupees(res.previousPaise)} to ₹${rupees(price.paise)}. The new quote was sent to the customer.`
     : `✅ ${target.ref} (${cake(target)}): ₹${rupees(price.paise)} sent to the customer. We'll tell you when they pay.`;
+  // Tied to the request, so a reply to this answer (a price) corrects that request.
+  await queueWhatsApp(db, { customRequestId: target.id, kind: "custom_request", to: [from], dedupeKey: `wa-reply:${msg.id}`, message: textMessage(answer) });
+  return null;
 }
 
 /** A customer's message about their own request. False when this number has nothing open (or just declined). */
-export async function customerReply(phone: string, text: string | null, payload: string | null, msgId: string): Promise<boolean> {
+export async function customerReply(phone: string, text: string | null, payload: string | null, msgId: string, contextId: string | null = null): Promise<boolean> {
   const declineId = /^cq_decline:(\S+)$/.exec(payload ?? "")?.[1];
   if (declineId) {
     const handled = await db.$transaction(async (tx) => {
@@ -233,8 +241,16 @@ export async function customerReply(phone: string, text: string | null, payload:
       return true;
     }, ASSIGNMENT_TX);
     if (handled) return true;
+    // Not for me on a quote that has closed is about that quote: never relay it as another request's.
+    await queueWhatsApp(db, { kind: "custom_request", to: [phone], dedupeKey: `wa-reply:${msgId}`, message: textMessage("That quote has already closed, so there is nothing to cancel.") });
+    return true;
   }
-  const r = await db.customRequest.findFirst({ where: { phone, status: { in: ["awaiting_quote", "quoted"] } }, orderBy: { createdAt: "desc" } });
+  // A reply on one of their request's messages is about that request; otherwise their newest open one.
+  const about = contextId
+    ? await db.notificationOutbox.findFirst({ where: { providerMessageId: contextId, customRequestId: { not: null } }, select: { customRequestId: true } })
+    : null;
+  const r = (about?.customRequestId ? await db.customRequest.findFirst({ where: { id: about.customRequestId, phone } }) : null)
+    ?? await db.customRequest.findFirst({ where: { phone, status: { in: ["awaiting_quote", "quoted"] } }, orderBy: { createdAt: "desc" } });
   if (!r) return false;
   await send(db, r, adminNumbers(), `cr:${r.id}:say:${msgId}`, updateMessage(r.ref, `Customer on ${r.ref} says: ${text ?? "(a message without text)"}`));
   return true;
@@ -270,26 +286,40 @@ export async function runCustomRequestWorker(now = new Date()): Promise<{ remind
   }
   for (const r of await db.customRequest.findMany({ where: { ...waiting, offerExpiresAt: { lte: now } }, take: 50 })) {
     // Conditional on still waiting: a price that lands at the same moment wins, and nothing is sent.
-    if ((await db.customRequest.updateMany({ where: { id: r.id, status: "awaiting_quote" }, data: { status: "cancelled" } })).count !== 1) continue;
+    // One transaction, so a request is never closed without its messages queued.
+    if (!(await db.$transaction(async (tx) => {
+      if ((await tx.customRequest.updateMany({ where: { id: r.id, status: "awaiting_quote" }, data: { status: "cancelled" } })).count !== 1) return false;
+      await send(tx, r, [r.phone], `cr:${r.id}:timeout:customer`, updateMessage(r.ref, "sorry, we couldn't take your custom cake request this time. You're welcome to send a new one"));
+      await send(tx, r, adminNumbers(), `cr:${r.id}:timeout`, updateMessage(r.ref, `closed: no price was sent within ${ADMIN_REPLY_MINUTES} minutes. The customer has been informed`));
+      return true;
+    }))) continue;
     closed++;
-    await send(db, r, [r.phone], `cr:${r.id}:timeout:customer`, updateMessage(r.ref, "sorry, we couldn't take your custom cake request this time. You're welcome to send a new one"));
-    await send(db, r, adminNumbers(), `cr:${r.id}:timeout`, updateMessage(r.ref, `closed: no price was sent within ${ADMIN_REPLY_MINUTES} minutes. The customer has been informed`));
   }
   for (const r of await db.customRequest.findMany({ where: { status: "quoted", quoteExpiresAt: { gt: now, lte: soon } }, take: 50 })) {
     reminders += await send(db, r, [r.phone], `cr:${r.id}:remind:customer`, updateMessage(r.ref,
       `your quote of ₹${rupees(r.quotePaise ?? 0)} expires at ${formatDue(r.quoteExpiresAt!)}. Pay here to confirm your cake: ${siteUrl()}/c/${r.token}`));
   }
   for (const r of await db.customRequest.findMany({ where: { status: "quoted", quoteExpiresAt: { lte: now } }, take: 50 })) {
-    if ((await db.customRequest.updateMany({ where: { id: r.id, status: "quoted" }, data: { status: "expired" } })).count !== 1) continue;
+    if (!(await db.$transaction(async (tx) => {
+      if ((await tx.customRequest.updateMany({ where: { id: r.id, status: "quoted" }, data: { status: "expired" } })).count !== 1) return false;
+      await send(tx, r, [r.phone], `cr:${r.id}:expired:customer`, updateMessage(r.ref, "your quote has expired, so the order was not placed. You're welcome to send a new request"));
+      await send(tx, r, adminNumbers(), `cr:${r.id}:expired`, updateMessage(r.ref, `quote expired: ${r.name} didn't pay ₹${rupees(r.quotePaise ?? 0)} in time. The customer has been informed`));
+      return true;
+    }))) continue;
     expired++;
-    await send(db, r, [r.phone], `cr:${r.id}:expired:customer`, updateMessage(r.ref, "your quote has expired, so the order was not placed. You're welcome to send a new request"));
-    await send(db, r, adminNumbers(), `cr:${r.id}:expired`, updateMessage(r.ref, `quote expired: ${r.name} didn't pay ₹${rupees(r.quotePaise ?? 0)} in time. The customer has been informed`));
   }
   if (reminders || closed || expired) await dispatchPendingNotifications(20).catch((error) => log("error", "notification_dispatch_failed", { error: String(error) }));
   return { reminders, closed, expired };
 }
 
-export type CustomPayment = { kind: "paid"; orderRef: string } | { kind: "refunded" | "refund_failed" | "already_paid" | "unmatched" };
+/** A payment that buys nothing is refunded: the customer and the admins hear why, once per payment. */
+async function tellRefund(tx: Tx, r: CustomRequest, paymentId: string, paise: number, why: string) {
+  const key = `cr:${r.id}:late:${paymentId}`;
+  await send(tx, r, [r.phone], key, updateMessage(r.ref, `${why}, so your ₹${rupees(paise)} payment is being refunded in full. Refunds usually reach your account in 5 to 7 working days`));
+  await send(tx, r, adminNumbers(), `${key}:admin`, updateMessage(r.ref, `a ₹${rupees(paise)} payment is being refunded: ${why}. Customer: ${r.name} ${r.phone}. Check Razorpay if it doesn't show as refunded`));
+}
+
+export type CustomPayment ={ kind: "paid"; orderRef: string } | { kind: "refunded" | "refund_failed" | "already_paid" | "unmatched" };
 
 /**
  * A verified payment for a quote becomes an ordinary paid order that
@@ -318,9 +348,15 @@ export async function payCustomRequest(requestId: string, proof: PaymentProof): 
     if (holder) return holder.id === r?.orderId ? { kind: "already_paid" } : { kind: "unmatched" };
     const intent = IntentRecord.safeParse((await tx.checkoutAttempt.findUnique({ where: { id: key } }))?.response);
     if (!intent.success || intent.data.razorpayOrderId !== proof.razorpayOrderId) return { kind: "unmatched" };
-    if (!r || r.status !== "quoted" || intent.data.amountPaise !== r.quotePaise) return { kind: "refund" };
+    if (!r || r.status !== "quoted" || intent.data.amountPaise !== r.quotePaise) {
+      if (r) await tellRefund(tx, r, proof.razorpayPaymentId, intent.data.amountPaise,
+        r.status === "paid" ? "this cake was already paid for" : r.status === "quoted" ? "the price changed before the payment arrived" : "the request had already closed");
+      return { kind: "refund" };
+    }
     if (!r.quoteExpiresAt || r.quoteExpiresAt <= new Date()) {
       await tx.customRequest.update({ where: { id: r.id }, data: { status: "expired" } });
+      // The expiry worker skips a request this closed, so this is the only word either side gets.
+      await tellRefund(tx, r, proof.razorpayPaymentId, intent.data.amountPaise, "the quote had expired before the payment arrived");
       return { kind: "refund" };
     }
 

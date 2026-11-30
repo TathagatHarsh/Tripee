@@ -3,6 +3,7 @@ import { log } from "@/lib/log";
 import { dispatchPendingNotifications } from "@/lib/notifications";
 import { maskedPhone } from "@/lib/notify";
 import { verifySignature } from "@/lib/whatsapp";
+import { markDeliveryFailed } from "@/lib/whatsappEvents";
 import { handleInbound } from "@/lib/whatsappInbound";
 
 export const maxDuration = 30;
@@ -59,6 +60,7 @@ export async function POST(req: Request) {
               recipient: maskedPhone(s.recipient_id),
               code: s.errors?.[0]?.code,
             });
+            await markDeliveryFailed(s.id, s.errors?.[0]?.code);
           }
         }
         for (const m of change.value?.messages ?? []) {

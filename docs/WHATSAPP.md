@@ -29,7 +29,7 @@ Not case-sensitive. Add `MC-XXXX` when the bakery has more than one open order.
 
 Example: `started MC-1234`. **Delivered** only works once the order is out for delivery.
 
-If the word fits one order, it applies. If it fits none, the bakery is told so. If it fits several, the bakery is asked which one. Anything else gets a short help message. A message from a number that is not an active bakery gets one fixed line saying the number is for bakery partners.
+If the word fits one order, it applies. If it fits none, the bakery is told so. If it fits several, the bakery is asked which one. Anything else gets a short help message. A message from a number that is not an active bakery (and has no open custom request) gets one fixed line, at most once a day per number, saying the number only sends order updates and pointing to hello@makeyourcakes.com. Every reply goes through the outbox, so a message Meta redelivers is answered once.
 
 Bakery phones are matched to the sender after cleaning them up. Spaces, `+91` and a leading `0` are all fine. Each active bakery needs its own number. If two active bakeries share one, WhatsApp replies from it do nothing except ask them to contact the admin. Set phones in `/admin/vendors`. Adding or changing a bakery number there needs the 6-digit WhatsApp code the bakery receives (the admin taps Send code, the bakery reads it out, the admin types it before saving). Numbers saved before this change aren't re-checked, and where WhatsApp isn't configured the check is skipped.
 
@@ -252,6 +252,8 @@ To turn it all off: unset `ASSIGNMENT_AUTO_START` (the admin picks again) and `W
 ## If something fails
 
 - Messages stay `pending` or end `failed`: look at `lastError` on the `NotificationOutbox` row. Usual causes are a wrong token, a template that isn't approved, or a bakery not on WhatsApp.
+  - Errors a retry can't fix (a missing or mismatched template `whatsapp_4xx_132xxx`, a bad parameter `_100`, a number not on WhatsApp `_131026`) fail at once instead of retrying 8 times.
+  - Meta can accept a message and fail it later (e.g. 131047, outside the 24-hour window). The status webhook marks that row `failed` with `whatsapp_delivery_failed_<code>`, and if it was a customer's or bakery's message about an order or custom request, the admins get an `order_update` asking them to call.
 - Webhook handshake fails: `WHATSAPP_VERIFY_TOKEN` differs between Vercel and Meta.
 - Webhook returns 401: `WHATSAPP_APP_SECRET` is wrong.
 - Photos don't show: `WHATSAPP_APP_SECRET` unset (route returns 404), or `NEXT_PUBLIC_SITE_URL` points somewhere Meta can't reach.
