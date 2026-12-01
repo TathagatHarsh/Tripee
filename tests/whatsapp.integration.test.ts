@@ -279,6 +279,14 @@ describe.skipIf(!url)('WhatsApp messages for every order step on isolated Postgr
       expect(await customerTemplates(order.id)).toEqual(['customer_out_for_delivery', 'customer_order_delivered']);
       expect(await adminReplies(order.id)).toEqual([`✅ ${order.ref}: Out for delivery`, `✅ ${order.ref}: Delivered`]);
     });
+    it('the new-order buttons move the order like typing does', async () => {
+      const order = await kitchenOrder();
+      await handleInbound({ id: 'wamid.kb1', from: ADMIN, text: 'Out for delivery', payload: `kitchen:out for delivery ${order.ref}` });
+      expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('out_for_delivery');
+      await handleInbound({ id: 'wamid.kb2', from: ADMIN, text: 'Delivered', payload: `kitchen:delivered ${order.ref}` });
+      expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('delivered');
+      expect(await adminReplies(order.id)).toEqual([`✅ ${order.ref}: Out for delivery`, `✅ ${order.ref}: Delivered`]);
+    });
     it('a re-delivered message acts once', async () => {
       const order = await kitchenOrder();
       for (let i = 0; i < 2; i++) await handleInbound({ id: 'wamid.k3', from: ADMIN, text: `baking ${order.ref}` });
