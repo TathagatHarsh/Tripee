@@ -370,8 +370,9 @@ export async function payCustomRequest(requestId: string, proof: PaymentProof): 
     // The request keeps only the window's end; rebuild the window the customer chose.
     const chosen = windowEndingAt(r.dueAt, rules);
     let ref: string | null = null;
-    for (let attempt = 0; attempt < 8 && !ref; attempt++) {
-      const candidate = await refForAttempt(key, 0, attempt);
+    // The customer was quoted as CR-XXXXXX, so the order is MC-XXXXXX; a random one only if that is taken.
+    for (let attempt = 0; attempt < 9 && !ref; attempt++) {
+      const candidate = attempt === 0 ? `MC-${r.ref.slice("CR-".length)}` : await refForAttempt(key, 0, attempt - 1);
       if (!(await tx.order.findUnique({ where: { ref: candidate }, select: { id: true } }))) ref = candidate;
     }
     if (!ref) throw new Error("No free order reference");
