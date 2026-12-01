@@ -21,7 +21,7 @@ const post = async (url: string, body?: unknown) => {
  * taken is kept, so pressing again after a failed confirm re-sends it rather
  * than charging twice.
  */
-export function PayButton({ token, name, phone, amount }: { token: string; name: string; phone: string; amount: string }) {
+export function PayButton({ token, name, phone, amount, amountPaise }: { token: string; name: string; phone: string; amount: string; amountPaise: number }) {
   const router = useRouter();
   const [proof, setProof] = useState<PaymentProof | null>(null);
   const [busy, setBusy] = useState(false);
@@ -35,7 +35,14 @@ export function PayButton({ token, name, phone, amount }: { token: string; name:
       let paid = proof;
       if (!paid) {
         const intent = await post(`${base}/intent`);
+        // 409: the quote changed or closed since this page loaded; show the page as it is now.
+        if (intent.res.status === 409) router.refresh();
         if (!intent.res.ok) return setError(String(intent.data.error ?? "We couldn't start the payment. Nothing has been charged."));
+        // Never charge a price other than the one on screen.
+        if (Number(intent.data.amountPaise) !== amountPaise) {
+          router.refresh();
+          return setError("The price was updated — please review it before paying.");
+        }
         const result = await payWithRazorpay({
           keyId: String(intent.data.keyId), razorpayOrderId: String(intent.data.razorpayOrderId),
           amountPaise: Number(intent.data.amountPaise), name, phone,

@@ -62,7 +62,7 @@ async function sendWebhook(message: {
 export const MAX_ATTEMPTS = 8;
 // A retry cannot fix these: a template that doesn't exist (132001) or doesn't match (132xxx), a bad
 // parameter (100), a number that isn't on WhatsApp (131026), or a channel with nothing to send it.
-const PERMANENT = /^(whatsapp_4\d\d_(100|131008|131009|131026|132\d{3})|whatsapp_destination_missing|whatsapp_not_configured|notification_provider_unconfigured)$/;
+const PERMANENT = /^(whatsapp_4\d\d_(100|131008|131009|131026|132\d{3})|whatsapp_destination_missing|whatsapp_not_configured|notification_provider_unconfigured|email_provider_unconfigured|email_provider_4(00|01|03|22))$/;
 
 export async function dispatchPendingNotifications(limit = 20): Promise<{
   sent: number;

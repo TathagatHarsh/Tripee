@@ -20,7 +20,7 @@ export async function loadInvoicePdf(
   const scope: Prisma.OrderWhereInput =
     reader === "admin" || reader === "system" ? {}
     : "userId" in reader ? { userId: reader.userId }
-    : { ref: { in: reader.guestRefs } };
+    : { ref: { in: reader.guestRefs }, userId: null }; // the cookie vouches for guest orders only
 
   const [order, catalog] = await Promise.all([
     db.order.findFirst({ where: { AND: [where, scope, { invoiceNo: { not: null } }] }, select: INVOICE_ORDER_SELECT }),

@@ -131,13 +131,12 @@ export default async function KitchenBoard() {
        */
       where: { status: { in: COLUMNS } },
       /*
-       * Soonest due first cannot be an `orderBy` — due is
-       * `createdAt + leadHours`, per row — so it is sorted below. Ordering by
-       * `createdAt` here keeps the sort stable and means a board with more than
-       * two hundred live dockets truncates at the newest rather than
-       * arbitrarily.
+       * Soonest due first cannot be an `orderBy` — due is the shared dueAt(),
+       * per row — so it is sorted below. Newest first here means a board with
+       * more than two hundred live dockets drops the oldest, never a fresh
+       * order nobody has seen yet.
        */
-      orderBy: { createdAt: "asc" },
+      orderBy: { createdAt: "desc" },
       take: 200,
       include: { cakes: { orderBy: { position: "asc" } } },
     }),

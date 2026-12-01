@@ -23,6 +23,7 @@ import {
 import { Icon } from "@/components/admin/icons";
 import { getOrderDetail } from "./data";
 import { whatsappHref } from "@/lib/customCakes";
+import { refundOperationStatus } from "@/lib/refunds";
 import { AssignVendor } from "./AssignVendor";
 import { StatusActions } from "./StatusActions";
 
@@ -98,6 +99,12 @@ export default async function OrderDetail({
   if (!detail) notFound();
 
   const { order, catalog, config } = detail;
+  /* A cancelled paid order is refunded automatically (durableRefund, retried by
+     reconcileRefunds); only a failed refund needs a human. */
+  const refundFailed =
+    order.status === "cancelled" && order.paymentStatus === "paid" && order.razorpayPaymentId
+      ? (await refundOperationStatus(order.razorpayPaymentId)) === "failed"
+      : false;
 
   const recomputed = config ? priceCake(config, catalog).total : null;
   const drifted = recomputed !== null && recomputed !== order.totalPaise;
@@ -272,14 +279,16 @@ export default async function OrderDetail({
                 /*
                  * Read from the column. When a payment provider is wired up,
                  * this row shows the status and the Razorpay ID when paid or
-                 * refunded. A cancelled order that was paid needs manual refund
-                 * from the Razorpay dashboard.
+                 * refunded. A cancelled paid order refunds automatically; only
+                 * a failed refund is sent to the Razorpay dashboard.
                  */
                 v={
                   order.paymentStatus === "none"
                     ? "Nothing taken online — on delivery"
                     : order.status === "cancelled" && order.paymentStatus === "paid"
-                    ? "Paid, not refunded. Refund it from the Razorpay dashboard."
+                    ? refundFailed
+                      ? "Paid, automatic refund failed. Refund it from the Razorpay dashboard."
+                      : `Refund in progress · ${order.razorpayPaymentId}`
                     : order.paymentStatus === "paid"
                     ? `Paid · ${order.razorpayPaymentId}`
                     : order.paymentStatus === "refunded"

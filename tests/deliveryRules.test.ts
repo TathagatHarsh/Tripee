@@ -5,15 +5,21 @@ import { DEFAULT_DELIVERY_RULES as R, checkChoice, deliveryChoices, windowEnding
 const at = (s: string) => new Date(s + "+05:30");
 
 describe("delivery rules", () => {
-  it("offers ASAP from 08:00 up to but not including 18:00", () => {
+  it("offers ASAP from 08:00 until the last time its window still ends by 18:00 (14:00)", () => {
     expect(deliveryChoices(at("2026-11-20T07:59:00"), "ready", R).asap).toBeNull();
     expect(deliveryChoices(at("2026-11-20T08:00:00"), "ready", R).asap?.label).toBe("10:00–12:00");
-    expect(deliveryChoices(at("2026-11-20T17:59:00"), "ready", R).asap?.end.toISOString()).toBe("2026-11-20T16:29:00.000Z"); // 21:59 IST
+    expect(deliveryChoices(at("2026-11-20T14:00:00"), "ready", R).asap?.label).toBe("16:00–18:00");
+    expect(deliveryChoices(at("2026-11-20T14:01:00"), "ready", R).asap).toBeNull();
     expect(deliveryChoices(at("2026-11-20T18:00:00"), "ready", R).asap).toBeNull();
   });
-  it("ready-made at 15:00: ASAP 17:00–19:00, no window left today, first is tomorrow 08–10", () => {
+  it("refuses an ASAP checkout after the cut-off with the closing time, and still takes a scheduled one", () => {
+    const v = checkChoice({ slot: "asap" }, at("2026-11-20T17:30:00"), "ready", R);
+    expect(v).toEqual({ ok: false, message: "ASAP orders close at 14:00 so every cake arrives by 18:00. Schedule a time instead." });
+    expect(checkChoice({ slot: "scheduled", date: "2026-11-21", window: "08:00–10:00" }, at("2026-11-20T17:30:00"), "ready", R).ok).toBe(true);
+  });
+  it("ready-made at 15:00: no ASAP (it would end at 19:00), no window left today, first is tomorrow 08–10", () => {
     const c = deliveryChoices(at("2026-11-20T15:00:00"), "ready", R);
-    expect(c.asap?.label).toBe("17:00–19:00");
+    expect(c.asap).toBeNull();
     expect(c.days[0]).toEqual({ date: "2026-11-20", windows: [] });
     expect(c.days[1].windows.map(w => w.label)).toEqual(["08:00–10:00","10:00–12:00","12:00–14:00","14:00–16:00","16:00–18:00"]);
   });

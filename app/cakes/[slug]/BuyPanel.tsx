@@ -78,6 +78,19 @@ export function BuyPanel({
     [message],
   );
 
+  /* The price only hears about the message once typing pauses: every keystroke
+     used to POST /api/price and grey out the buttons. The cart still gets the
+     live `choices`, and the server reprices at order time either way. */
+  const [pricedMessage, setPricedMessage] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setPricedMessage(message.trim()), 300);
+    return () => clearTimeout(t);
+  }, [message]);
+  const priceChoices: CakeChoices = useMemo(
+    () => ({ delivery: "asap", ...(pricedMessage ? { message: pricedMessage } : {}) }),
+    [pricedMessage],
+  );
+
   /* Nothing is priced and nothing is validated until there is a variant: an
      unchosen cake has no price, and quoting one would mean picking a size on the
      shopper's behalf. Both fall out of the same null. */
@@ -113,7 +126,7 @@ export function BuyPanel({
           body: JSON.stringify({
             cakeSlug: product.slug,
             variantId: variant.id,
-            choices,
+            choices: priceChoices,
           }),
         });
         const data = await res.json();
@@ -137,7 +150,7 @@ export function BuyPanel({
     return () => {
       active = false;
     };
-  }, [product.slug, variant, choices]);
+  }, [product.slug, variant, priceChoices]);
 
   const ready = Boolean(variant?.isAvailable && product.isAvailable && product.productionSpec);
 

@@ -1,6 +1,7 @@
 // Pure rules for WhatsApp-quoted custom cakes. Browser-safe: no node:crypto, no DB.
 import type { CustomRequestStatus } from "@prisma/client";
 import { z } from "zod";
+import { deliveryChoices, type DeliveryRules } from "./deliveryRules";
 import { inHyderabad } from "./location";
 
 export const CUSTOM_SIZES_KG: readonly number[] = [0.5, 1, 1.5, 2, 3, 4, 5];
@@ -54,6 +55,25 @@ export function adminReplyBy(now: Date, from: string, until: string, minutes = A
   return new Date(start + minutes * 60_000);
 }
 
+/** The customer gets at least this long to pay before the cake has to be started. */
+export const PAY_MARGIN_MINUTES = 60;
+
+/**
+ * The earliest a custom cake asked for `now` may be due: priced by the admin's reply deadline
+ * (next morning, for a request made at night; `now` for one the admin quotes on the spot), it must
+ * still leave PAY_MARGIN_MINUTES to pay before the cake has to be started.
+ */
+export function earliestCustomDue(now: Date, r: DeliveryRules, { quotedNow = false } = {}): Date {
+  const quoteBy = quotedNow ? now : adminReplyBy(now, r.ordersFrom, r.ordersUntil);
+  return new Date(quoteBy.getTime() + (PAY_MARGIN_MINUTES + r.customMinMinutes) * 60_000);
+}
+
+/** The delivery windows a custom request made `now` can pick: those it can still be quoted and paid for in time. */
+export function customDeliveryDays(now: Date, r: DeliveryRules, closedDays: ReadonlySet<string>, opts?: { quotedNow?: boolean }) {
+  const floor = earliestCustomDue(now, r, opts).getTime();
+  return deliveryChoices(now, "custom", r, closedDays).days.map((d) => ({ ...d, windows: d.windows.filter((w) => w.end.getTime() >= floor) }));
+}
+
 const MOVES: Record<CustomRequestStatus, readonly CustomRequestStatus[]> = {
   awaiting_quote: ["quoted", "no_bakery", "cancelled"],
   quoted: ["paid", "declined", "expired", "cancelled"],
@@ -90,9 +110,9 @@ export const CustomRequestInput = z.object({
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   dueWindow: z.string().min(1).max(20),
   address: z.object({
-    lat: z.number(), lng: z.number(), address: z.string(), locality: z.string().optional(),
+    lat: z.number(), lng: z.number(), address: z.string().max(300), locality: z.string().max(100).optional(),
     source: z.enum(["map", "current_location"]).optional(),
-    city: z.string(), state: z.string(), pincode: z.string().regex(/^\d{6}$/), placeId: z.string(),
+    city: z.string().max(100), state: z.string().max(100), pincode: z.string().regex(/^\d{6}$/), placeId: z.string().max(300),
   }).refine(inHyderabad, "We only deliver in Hyderabad"),
   consent: z.literal(true),
 });

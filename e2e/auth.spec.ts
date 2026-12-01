@@ -213,7 +213,12 @@ for (const [path, field, expected] of [
     await page.goto(path);
     // Clerk mounts after hydration and AuthAutofill runs after Clerk.
     const input = page.locator(`.s-auth input[name="${field}"]`);
-    await expect(input).toHaveAttribute("autocomplete", expected);
+    // Newer Clerk declares `email` on the email-only identifier itself, and AuthAutofill
+    // never overwrites Clerk; either token is right for that field.
+    await expect(input).toHaveAttribute(
+      "autocomplete",
+      field === "identifier" ? /^(username|email)( webauthn)?$/ : expected,
+    );
   });
 }
 

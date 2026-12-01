@@ -92,7 +92,7 @@ export async function payWithRazorpay(opts: {
         order_id: opts.razorpayOrderId,
         amount: opts.amountPaise,
         currency: "INR",
-        name: "MakeMyCake",
+        name: "MakeYourCakes",
         // Razorpay wants the country code; checkout takes 10 digits with or without +91 or 0.
         prefill: { name: opts.name, contact: `+91${normalizePhone(opts.phone).slice(-10)}`, email: opts.email },
         handler: (response) => {

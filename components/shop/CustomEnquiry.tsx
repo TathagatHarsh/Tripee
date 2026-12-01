@@ -60,7 +60,7 @@ const label = "flex flex-col gap-1.5 text-[0.875rem] font-semibold text-s-cocoa"
 const todayIST = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 /** Phone photos can be 5MB+ (and HEIC on iPhones); a 1600px JPEG is plenty to quote from and fits the upload limit. */
-async function shrink(file: File): Promise<Blob> {
+export async function shrink(file: File): Promise<Blob> {
   try {
     const bmp = await createImageBitmap(file);
     const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));

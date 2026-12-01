@@ -1,3 +1,4 @@
+import { siteUrl } from "@/lib/whatsapp";
 import { allows, getViewer } from "@/lib/auth";
 import { db } from "@/lib/db";
 
@@ -34,7 +35,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ ref: str
     (role !== "VENDOR" && allows(role, "KITCHEN")) ||
     (role === "VENDOR" &&
       !!vendorId &&
-      (await db.vendorOrder.count({ where: { orderId: order.id, vendorId, offeredAt: { not: null } } })) > 0);
+      (await db.vendorOrder.count({ where: { orderId: order.id, vendorId, assignmentStatus: { in: ["OFFERED", "ACCEPTED"] } } })) > 0);
   if (!permitted) return Response.json({ error: "Not authorised" }, { status: 403 });
 
   const src = cakeId
@@ -43,7 +44,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ ref: str
   if (!src) return Response.json({ error: "This order has no photograph" }, { status: 404 });
 
   const url = new URL(src, req.url);
-  const sameSite = src.startsWith("/") && !src.startsWith("//");
+  // By origin, not by prefix: "/\\evil.com/x" starts with "/" yet resolves off-site, and the
+  // custom-order fallback is stored as an absolute URL on this site.
+  const sameSite = url.origin === new URL(req.url).origin || url.origin === new URL(siteUrl()).origin;
   const blob = url.protocol === "https:" && url.hostname.endsWith(".public.blob.vercel-storage.com");
   if (!sameSite && !blob) return Response.json({ error: "Unsupported photo location" }, { status: 400 });
 

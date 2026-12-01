@@ -72,7 +72,7 @@ const LIMIT = 100;
 export default async function AdminOrders({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; status?: string; days?: string; slot?: string; due?: string; production?: string; view?: string; open?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   await requireAdmin();
   if (!hasDatabase()) {
@@ -84,8 +84,12 @@ export default async function AdminOrders({
     );
   }
 
-  const sp = await searchParams;
+  /* `?q=a&q=b` arrives as an array; keep the first of every param so nothing below sees one. */
+  const sp: Record<string, string | undefined> = Object.fromEntries(
+    Object.entries(await searchParams).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
+  );
   const { q, status, days, slot, due, production: rawProduction } = sp;
+  const page = Math.max(1, Number.parseInt(sp.page ?? "", 10) || 1);
   /* Old filter links (status/days/slot/due/production) keep the old book view; otherwise a view row (lib/orderViews). */
   const mode = effectiveMode(sp);
   /* A bare /admin/orders is the work queue: every order not yet delivered or
@@ -132,7 +136,7 @@ export default async function AdminOrders({
     .filter((i) => i.category !== "requests")
     .map((i) => i.key.slice(i.key.indexOf(":") + 1));
   if (mode !== "legacy") {
-    if (mode.view === "needs") where.ref = { in: needsWhereRefs(needsRefs, LIMIT) };
+    if (mode.view === "needs") where.ref = { in: needsWhereRefs(needsRefs.slice((page - 1) * LIMIT), LIMIT) };
     else if (mode.view !== "all") where.AND = [viewWhere(mode.view, now)];
   }
   if (q?.trim()) {
@@ -144,6 +148,9 @@ export default async function AdminOrders({
       { customerName: { contains: term, mode: "insensitive" } },
       { customerPhone: { contains: term } },
     ];
+    /* Phones are stored digits-only (919876543210); "+91 98765 43210" must still find them. */
+    const digits = term.replace(/\D/g, "");
+    if (digits.length >= 5) where.OR.push({ customerPhone: { contains: digits } });
   }
   if (late) {
     /*
@@ -161,7 +168,8 @@ export default async function AdminOrders({
       SELECT id FROM "Order"
       WHERE status IN ('draft', 'confirmed', 'in_kitchen', 'out_for_delivery')
         AND COALESCE("dueAt", "requestedFor", COALESCE("confirmedAt", "createdAt") + ("leadHours" * interval '1 hour')) < ${now}
-      LIMIT ${LIMIT}`;
+      ORDER BY "createdAt" DESC
+      LIMIT 1000`; // ponytail: newest 1000 overdue ids, ample for open orders; move into the main query if that ever bites.
     where.id = { in: rows.map((r) => r.id) };
   }
 
@@ -169,6 +177,8 @@ export default async function AdminOrders({
     db.order.findMany({
       where,
       orderBy: { createdAt: "desc" },
+      /* The needs view is already sliced to this page by ref. */
+      skip: mode !== "legacy" && mode.view === "needs" ? 0 : (page - 1) * LIMIT,
       take: LIMIT,
       include: { items: { orderBy: { position: "asc" } }, cakes: { select: { cakeName: true, variantLabel: true, cakeImageUrl: true } }, assignments: { orderBy: { assignedAt: "asc" }, select: { assignmentStatus: true, status: true, offeredAt: true, respondedAt: true, expiresAt: true, rejectionReason: true, vendor: { select: { name: true, phone: true } } } }, currentAssignment: { include: { vendor: { select: { name: true } } } } },
     }),
@@ -262,6 +272,14 @@ export default async function AdminOrders({
   }));
   const legacyCount = [status, days, slot, due, rawProduction].filter(Boolean).length;
   const panel = sp.open ? await loadOrderPanel(sp.open) : null;
+  /** This same list on another page; the quick view is closed. */
+  const pageHref = (n: number) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(sp)) if (v && k !== "open" && k !== "page") p.set(k, v);
+    if (n > 1) p.set("page", String(n));
+    const s = p.toString();
+    return s ? `/admin/orders?${s}` : "/admin/orders";
+  };
   const photoOf = (o: (typeof orders)[number]) => o.cakeImageUrl ?? o.cakes[0]?.cakeImageUrl ?? null;
 
   return (
@@ -313,7 +331,7 @@ export default async function AdminOrders({
           about itself: how much of the book you are looking at. */}
       <p className="text-a-small text-a-muted">
         <span className="font-semibold text-a-ink">{orders.length}</span>
-        {orders.length === LIMIT ? ` of the most recent ${LIMIT}` : ""} shown
+        {orders.length === LIMIT || page > 1 ? ` on page ${page}` : ""} shown
         {" · "}
         <span className="font-semibold text-a-ink">{open}</span> still open in the book
         {" · "}
@@ -561,6 +579,13 @@ export default async function AdminOrders({
           </>
         )}
       </Card>
+
+      {(page > 1 || orders.length === LIMIT) && (
+        <nav aria-label="Pages" className="flex gap-2">
+          {page > 1 && <Link href={pageHref(page - 1)} className={aBtn("secondary", "md")}>Previous</Link>}
+          {orders.length === LIMIT && <Link href={pageHref(page + 1)} className={aBtn("secondary", "md")}>Next</Link>}
+        </nav>
+      )}
 
       <p className="max-w-3xl text-a-small leading-relaxed text-a-muted">
         Orders go to the nearest bakery automatically, and on to the next one if

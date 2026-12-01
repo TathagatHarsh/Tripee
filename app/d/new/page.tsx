@@ -4,6 +4,8 @@ import type { Metadata } from "next";
 import { CakePreview } from "@/components/CakePreview";
 import { LoadConfig } from "@/components/builder/LoadConfig";
 import { PriceBreakdown } from "@/components/docket/PriceBreakdown";
+import { notFound } from "next/navigation";
+import { BUILDER_ENABLED } from "@/lib/flags";
 import { decodeConfig } from "@/lib/share";
 import { titleCase } from "@/lib/format";
 import { getCatalogSnapshot } from "@/lib/catalogData";
@@ -19,9 +21,11 @@ export const metadata: Metadata = {
 export default async function InlineDesign({
   searchParams,
 }: {
-  searchParams: Promise<{ c?: string }>;
+  searchParams: Promise<{ c?: string | string[] }>;
 }) {
-  const { c } = await searchParams;
+  if (!BUILDER_ENABLED) notFound();
+  const raw = (await searchParams).c;
+  const c = Array.isArray(raw) ? raw[0] : raw;
   const config = c ? decodeConfig(c) : null;
 
   if (!config) {

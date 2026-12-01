@@ -57,15 +57,20 @@ export default async function CustomQuotePage({ params }: { params: Promise<{ to
         {live ? (
           <div className="flex flex-col gap-3">
             <p className="text-s-bark">Valid until {formatDue(r.quoteExpiresAt)}</p>
-            <PayButton token={token} name={r.name} phone={r.phone} amount={formatINR(r.quotePaise!)} />
+            <PayButton token={token} name={r.name} phone={r.phone} amount={formatINR(r.quotePaise!)} amountPaise={r.quotePaise!} />
           </div>
         ) : r.status === "paid" && r.order ? (
           <p className="text-s-cocoa">
             Paid — this is now order {r.order.ref}.{" "}
-            <Link href={`/orders/${r.order.ref}`} className={sBtn("outline", "md")}>View your order</Link>
+            {/* Through the token, so any browser holding this link can open the order (custom orders have no account).
+                A plain link: it is a route handler that redirects, not a page. */}
+            <a href={`/c/${encodeURIComponent(token)}/order`} className={sBtn("outline", "md")}>View your order</a>
           </p>
         ) : (
-          <p role="status" className="text-s-cocoa">This quote is no longer available</p>
+          <div className="flex flex-col items-start gap-3">
+            <p role="status" className="text-s-cocoa">This quote is no longer available</p>
+            <Link href="/custom-cakes" className={sBtn("outline", "md")}>Send a new request</Link>
+          </div>
         )}
       </main>
       <ShopFooter bakery={bakery} />

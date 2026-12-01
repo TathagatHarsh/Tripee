@@ -6,6 +6,7 @@ import { CakePreview } from "@/components/CakePreview";
 import { LoadConfig } from "@/components/builder/LoadConfig";
 import { PriceBreakdown } from "@/components/docket/PriceBreakdown";
 import { db, hasDatabase } from "@/lib/db";
+import { BUILDER_ENABLED } from "@/lib/flags";
 import { allergenLine } from "@/lib/allergens";
 import { formatINR, titleCase } from "@/lib/format";
 import { getCatalogSnapshot } from "@/lib/catalogData";
@@ -15,7 +16,8 @@ import { deriveHandling, servingsLabel } from "@/lib/servings";
 import { btn, eyebrow } from "@/lib/ui";
 
 async function load(slug: string) {
-  if (!hasDatabase()) return null;
+  // Builder leftovers: while the builder is held back, saved designs don't exist.
+  if (!BUILDER_ENABLED || !hasDatabase()) return null;
   const design = await db.design.findUnique({ where: { slug } });
   if (!design) return null;
   const config = migrateConfig(design.config);

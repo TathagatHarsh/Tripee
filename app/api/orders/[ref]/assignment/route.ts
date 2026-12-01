@@ -8,11 +8,12 @@ export async function GET(
 ) {
   const { ref } = await params;
   const guest = await holdsGuestOrder(ref);
-  const viewer = guest ? null : await getViewer();
+  const viewer = await getViewer();
   if (!guest && !viewer)
     return Response.json({ error: "Order not found" }, { status: 404 });
+  // The cookie vouches for guest orders only; an account's order needs that account.
   const order = await db.order.findFirst({
-    where: { ref, ...(guest ? {} : { userId: viewer!.profile.id }) },
+    where: { ref, OR: [...(guest ? [{ userId: null }] : []), ...(viewer ? [{ userId: viewer.profile.id }] : [])] },
     select: { status: true, fulfillmentMethod: true },
   });
   if (!order)

@@ -72,14 +72,14 @@ describe('queueOrderConfirmationEmail', () => {
   it('queues nothing without RESEND_API_KEY, or with a blank email', async () => {
     order.customerEmail = 'asha@example.com';
     expect(await queueOrderConfirmationEmail(tx as never, 'o1')).toBe(false);
-    vi.stubEnv('RESEND_API_KEY', 're_test');
+    vi.stubEnv('RESEND_API_KEY', 're_test'); vi.stubEnv('EMAIL_FROM', 'orders@example.com');
     order.customerEmail = '   ';
     expect(await queueOrderConfirmationEmail(tx as never, 'o1')).toBe(false);
     expect(tx.notificationOutbox.upsert).not.toHaveBeenCalled();
   });
 
   it('upserts one email row keyed on the order', async () => {
-    vi.stubEnv('RESEND_API_KEY', 're_test');
+    vi.stubEnv('RESEND_API_KEY', 're_test'); vi.stubEnv('EMAIL_FROM', 'orders@example.com');
     order.customerEmail = ' Asha@Example.com ';
     expect(await queueOrderConfirmationEmail(tx as never, 'o1')).toBe(true);
     const arg = (tx.notificationOutbox.upsert.mock.calls as unknown as [{ where: unknown; update: unknown; create: { payload: { subject: string } } }][])[0][0];
@@ -91,7 +91,7 @@ describe('queueOrderConfirmationEmail', () => {
   });
 
   it('names the invoice in the payload and the text when the order has one', async () => {
-    vi.stubEnv('RESEND_API_KEY', 're_test');
+    vi.stubEnv('RESEND_API_KEY', 're_test'); vi.stubEnv('EMAIL_FROM', 'orders@example.com');
     order.customerEmail = 'asha@example.com';
     order.invoiceNo = 'INV/2627/00008';
     await queueOrderConfirmationEmail(tx as never, 'o1');

@@ -54,11 +54,14 @@ const MIN_TERM = 2;
 export default async function AdminSearch({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string | string[] }>;
 }) {
   await requireAdmin();
   const { q } = await searchParams;
-  const term = (q ?? "").trim();
+  /* `?q=a&q=b` arrives as an array; take the first rather than throw. */
+  const term = ((Array.isArray(q) ? q[0] : q) ?? "").trim();
+  /* Phones are stored digits-only (919876543210), so "+91 98765 43210" also searches as digits. */
+  const digits = term.replace(/\D/g, "");
 
   const header = (
     <>
@@ -111,6 +114,7 @@ export default async function AdminSearch({
           { ref: { contains: term, mode: "insensitive" } },
           { customerName: { contains: term, mode: "insensitive" } },
           { customerPhone: { contains: term } },
+          ...(digits.length >= 5 ? [{ customerPhone: { contains: digits } }] : []),
           /*
            * The bakery making it. Matched through the *live* assignment rather
            * than through `assignments` at large, so searching "Sweet Crust"

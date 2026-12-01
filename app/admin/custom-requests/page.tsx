@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
+import { readDeliverySettings } from "@/lib/catalogData";
 import { db, hasDatabase, NO_DATABASE_MESSAGE } from "@/lib/db";
+import { DEFAULT_DELIVERY_RULES } from "@/lib/deliveryRules";
 import { formatINR } from "@/lib/format";
-import { aBtn, Card, EmptyState, Notice, PageHeader, Ref, StatusBadge, type BadgeTone } from "@/components/admin/ui";
+import { Card, EmptyState, Notice, PageHeader, Ref, StatusBadge, type BadgeTone } from "@/components/admin/ui";
 import { formatDue } from "@/lib/whatsappMessages";
 import { requestSheetData } from "@/components/shop/QuoteButton";
 import { siteUrl } from "@/lib/whatsapp";
-import { cancelCustomRequestAction } from "./actions";
+import { CancelRequest } from "./CancelRequest";
 import { CopyLink } from "./CopyLink";
 import { NewQuoteForm } from "./NewQuoteForm";
 import { QuoteForm } from "./QuoteForm";
@@ -28,6 +30,8 @@ export default async function CustomRequestsAdmin() {
   });
   // The same gate as the website's form: a quote needs WhatsApp to arrive and online payment to be paid.
   const sheet = await requestSheetData();
+  // The quote floor includes the delivery fee, as adminQuote checks it.
+  const feePaise = ((await readDeliverySettings()) ?? DEFAULT_DELIVERY_RULES).feePaise;
   return (
     <div className="space-y-6">
       <PageHeader title="Custom requests" blurb="Every custom cake request, newest first (latest 100). Price one here, or reply to its WhatsApp message with what the customer pays. You have an hour to price a request (from 8 am for night ones), and the customer six hours to pay; reminders go out 30 minutes before." />
@@ -86,14 +90,11 @@ export default async function CustomRequestsAdmin() {
                 {r.status === "quoted" && <CopyLink url={`${siteUrl()}/c/${r.token}`} />}
                 {r.order && <Link href={`/admin/orders/${r.order.ref}`} className="font-a-sans text-a-small underline">Order {r.order.ref}</Link>}
                 {(r.status === "awaiting_quote" || r.status === "no_bakery") && (
-                  <div className="pt-2"><QuoteForm id={r.id} /></div>
+                  <div className="pt-2"><QuoteForm id={r.id} feePaise={feePaise} /></div>
                 )}
               </div>
               {(r.status === "awaiting_quote" || r.status === "quoted" || r.status === "no_bakery") && (
-                <form action={cancelCustomRequestAction}>
-                  <input type="hidden" name="id" value={r.id} />
-                  <button type="submit" className={aBtn("danger", "md")}>Cancel</button>
-                </form>
+                <CancelRequest id={r.id} refCode={r.ref} name={r.name} />
               )}
             </Card>
           </li>

@@ -15,9 +15,10 @@ test.beforeAll(async () => {
 });
 
 async function configuredBasket(page: Page) {
-  await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "A little more celebration.",
+  // The homepage no longer lists cakes; the shelf lives on /shop.
+  await page.goto("/shop");
+  await expect(page.getByRole("heading", { level: 1 }).first()).toHaveText(
+    "Every cake we bake",
   );
   await page
     .getByRole("button", { name: /Add to cart , Pineapple Delight/ })

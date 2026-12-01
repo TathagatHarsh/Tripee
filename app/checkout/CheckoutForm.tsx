@@ -218,7 +218,7 @@ function Checkout({ catalog, cakes, closedDays, payments, phone, builder, design
   );
   const missing = !builder && resolved.some((r) => !r.cake || !r.variant?.isAvailable);
   const delivery = draft.method === "pickup" ? "pickup" : draft.slot;
-  // ASAP closes at 18:00 and the windows run out, so the clock ticks without a reload.
+  // ASAP closes once its window would end past closing time, and the windows run out, so the clock ticks without a reload.
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const t = window.setInterval(() => setNow(new Date()), 60_000);
@@ -490,9 +490,15 @@ function Checkout({ catalog, cakes, closedDays, payments, phone, builder, design
               ? "We couldn't place the order. Your payment is safe. Press the button again to finish."
               : "We couldn't place the order. Nothing has been charged.",
           );
-          // A refund answer, or a proof the server refuses, ends this payment: the next press pays afresh.
-          if (data.refunded === true || PROOF_REJECTED.includes(String(data.code)))
+          // A settled refund answer (done, or failed and handed to support with the payment ID shown)
+          // ends this attempt: the next press starts a new one. Reusing the key would be refused while
+          // the old refund settles, and a refund that failed would lock this checkout for good.
+          if (typeof data.refunded === "boolean" && !data.refundPending) {
             keepProof(undefined);
+            attempt.current = null;
+            setSavedAttempt(null);
+            try { localStorage.removeItem(ATTEMPT_KEY); } catch {}
+          } else if (PROOF_REJECTED.includes(String(data.code))) keepProof(undefined);
           return;
         }
         order = data.order;

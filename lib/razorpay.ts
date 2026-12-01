@@ -36,7 +36,7 @@ export async function fetchPayment(paymentId: string) {
       headers: { Authorization: `Basic ${auth}` }, cache: "no-store", signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) return null;
-    const parsed = z.object({ id: z.string(), order_id: z.string(), status: z.string(),
+    const parsed = z.object({ id: z.string(), order_id: z.string().nullable(), status: z.string(),
       amount: z.number().int().positive(), currency: z.string(), amount_refunded: z.number().int().nonnegative(),
     }).safeParse(await res.json());
     return parsed.success ? parsed.data : null;

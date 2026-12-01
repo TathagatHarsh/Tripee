@@ -78,13 +78,20 @@ export function windowEndingAt(dueAt: Date, r: DeliveryRules): Window | null {
   return dayWindows(istDate(dueAt), r).find((w) => w.end.getTime() === dueAt.getTime()) ?? null;
 }
 
-/** null when open; otherwise the refusal copy. */
-function asapRefusal(now: Date, r: DeliveryRules): string | null {
+/**
+ * null when open; otherwise the refusal copy. ASAP closes early enough that its
+ * whole window ends by `ordersUntil`, the same last delivery time a scheduled
+ * window has: 14:00 for a ready cake's 4-hour window against an 18:00 close.
+ */
+function asapRefusal(now: Date, kind: CakeKind, r: DeliveryRules): string | null {
   const date = istDate(now);
   if (now < instant(date, toMinutes(r.ordersFrom)))
     return `We start taking orders at ${r.ordersFrom}. Schedule a time instead.`;
   if (now >= instant(date, toMinutes(r.ordersUntil)))
     return "We stopped taking orders for today. Schedule one for tomorrow.";
+  const lastStart = toMinutes(r.ordersUntil) - bounds(kind, r).max / MIN;
+  if (now > instant(date, lastStart))
+    return `ASAP orders close at ${hm(Math.max(0, lastStart))} so every cake arrives by ${r.ordersUntil}. Schedule a time instead.`;
   return null;
 }
 
@@ -111,7 +118,7 @@ export function deliveryChoices(
     return { date, windows };
   });
   const asap =
-    closedDays.has(today) || asapRefusal(now, rules) ? null : asapWindow(now, kind, rules);
+    closedDays.has(today) || asapRefusal(now, kind, rules) ? null : asapWindow(now, kind, rules);
   return { asap, days };
 }
 
@@ -146,7 +153,7 @@ export function checkChoice(
   rules: DeliveryRules,
 ): ChoiceVerdict {
   if (choice.slot === "asap") {
-    const refusal = asapRefusal(now, rules);
+    const refusal = asapRefusal(now, kind, rules);
     if (refusal) return { ok: false, message: refusal };
     const w = asapWindow(now, kind, rules);
     return { ok: true, requestedFor: w.start, dueAt: w.end, window: w.label };

@@ -3,12 +3,14 @@ import {
 } from "@/lib/apiGuard";
 import { CATALOG_UNAVAILABLE_MESSAGE, tryCatalogSnapshot } from "@/lib/catalogData";
 import { db, hasDatabase, NO_DATABASE_MESSAGE } from "@/lib/db";
-import { CakeConfig } from "@/lib/schema";
+import { BUILDER_ENABLED } from "@/lib/flags";
+import { CakeConfig, DEFAULT_CAKE } from "@/lib/schema";
 import { priceCake } from "@/lib/pricing";
 import { makeSlug } from "@/lib/share";
 
 /** Save a design and hand back a short URL somebody can forward. */
 export async function POST(req: Request) {
+  if (!BUILDER_ENABLED) return new Response(null, { status: 404 });
   if (crossSite(req)) {
     return Response.json({ error: CROSS_SITE_MESSAGE, code: "cross_site" }, { status: 403 });
   }
@@ -43,7 +45,10 @@ export async function POST(req: Request) {
     );
   }
 
-  const price = priceCake(parsed.data, catalog);
+  // A shared link is public: keep where and how it was being delivered out of it.
+  const config: CakeConfig = { ...parsed.data, delivery: DEFAULT_CAKE.delivery };
+  delete config.pincode;
+  const price = priceCake(config, catalog);
 
   // Collisions are vanishingly unlikely at 31^7, but a saved design that
   // silently overwrote someone else's would be unforgivable.
@@ -53,7 +58,7 @@ export async function POST(req: Request) {
     if (existing) continue;
 
     const design = await db.design.create({
-      data: { slug, config: parsed.data, totalPaise: price.total },
+      data: { slug, config, totalPaise: price.total },
     });
     return Response.json({ slug: design.slug, url: `/d/${design.slug}` }, { status: 201 });
   }

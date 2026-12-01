@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { ContactLinks, PolicyPage, Section } from "@/components/shop/PolicyPage";
 import { getBakeryInfo, tryCatalogSnapshot } from "@/lib/catalogData";
 import { DEFAULT_DELIVERY_RULES } from "@/lib/deliveryRules";
+import { formatINR } from "@/lib/format";
 
 export const metadata: Metadata = {
   title: "Delivery policy · MakeYourCakes",
@@ -42,8 +43,9 @@ export default async function ShippingPolicyPage() {
         <ul>
           <li>We take orders {r.ordersFrom}–{r.ordersUntil}, every day.</li>
           <li>Ready-made cakes arrive in {hours(r.readyMinMinutes)}–{hours(r.readyMaxMinutes)} hours; custom cakes in {hours(r.customMinMinutes)}–{hours(r.customMaxMinutes)} hours.</li>
+          <li>Every delivery arrives by {r.ordersUntil}, so &ldquo;as soon as possible&rdquo; is offered until {lastAsap(r.ordersUntil, Math.max(r.readyMaxMinutes, r.customMaxMinutes))}; after that, schedule a window.</li>
           <li>You can also schedule a {hours(r.windowMinutes)}-hour window up to {r.preorderDays} days ahead.</li>
-          <li>Delivery is a flat ₹{r.feePaise / 100}, shown before you place the order and included in your total.</li>
+          <li>Delivery is a flat {formatINR(r.feePaise)}, shown before you place the order and included in your total.</li>
         </ul>
       </Section>
 
@@ -77,4 +79,11 @@ export default async function ShippingPolicyPage() {
       </Section>
     </PolicyPage>
   );
+}
+
+/** The last minute an ASAP order can be placed and still arrive by the close. */
+function lastAsap(until: string, maxMinutes: number): string {
+  const [h, m] = until.split(":").map(Number);
+  const t = Math.max(0, h * 60 + m - maxMinutes);
+  return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
 }

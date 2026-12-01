@@ -1556,11 +1556,30 @@ export async function linkVendorUser(
     };
   }
 
-  await db.userProfile.update({
+  if (profile.role === "VENDOR" && profile.vendorId !== vendorId) {
+    return {
+      ok: false,
+      message:
+        `${email} already signs in for another bakery. Unlink it there first.`,
+    };
+  }
+
+  /* Conditional, so a role granted between the read above and this write
+     (a fresh ADMIN, a move to another bakery) is never overwritten. */
+  const { count } = await db.userProfile.updateMany({
     // Never from the form. See rule 1 above.
-    where: { id: profile.id },
+    where: {
+      id: profile.id,
+      OR: [{ role: "CUSTOMER" }, { role: "VENDOR", vendorId }],
+    },
     data: { role: "VENDOR", vendorId },
   });
+  if (count === 0) {
+    return {
+      ok: false,
+      message: `${email} changed role while you were linking it. Reload and check before trying again.`,
+    };
+  }
 
   revalidateVendors(vendorId);
   return { ok: true, message: `${email} now signs in as ${vendor.name}.` };

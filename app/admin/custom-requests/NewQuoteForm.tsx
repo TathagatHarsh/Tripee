@@ -5,8 +5,7 @@ import { useToast } from "@/components/admin/Toast";
 import { aBtn, aField } from "@/components/admin/ui";
 import { LocationSheet } from "@/components/shop/LocationSheet";
 import type { CatalogSnapshot } from "@/lib/catalogSnapshot";
-import { CUSTOM_SIZES_KG } from "@/lib/customRules";
-import { deliveryChoices } from "@/lib/deliveryRules";
+import { CUSTOM_SIZES_KG, customDeliveryDays } from "@/lib/customRules";
 import type { LocatedAddress } from "@/lib/location";
 import { newQuoteAction, type QuoteActionResult } from "./actions";
 import { PriceField } from "./QuoteForm";
@@ -34,7 +33,8 @@ export function NewQuoteForm({ catalog, closedDays }: { catalog: CatalogSnapshot
     return res;
   }, undefined);
   const { toast } = useToast();
-  const days = useMemo(() => deliveryChoices(new Date(), "custom", catalog.deliveryRules, new Set(closedDays)).days, [catalog.deliveryRules, closedDays]);
+  // The same windows newQuoteAction accepts: quoted now, so only the lead time counts.
+  const days = useMemo(() => customDeliveryDays(new Date(), catalog.deliveryRules, new Set(closedDays), { quotedNow: true }), [catalog.deliveryRules, closedDays]);
   const pickedDay = days.find((d) => d.date === dueDate);
 
   useEffect(() => {
@@ -111,7 +111,7 @@ export function NewQuoteForm({ catalog, closedDays }: { catalog: CatalogSnapshot
           The customer agreed on the call to get WhatsApp messages about this cake.
         </label>
         <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
-          <PriceField>
+          <PriceField feePaise={catalog.deliveryRules.feePaise}>
             <button type="submit" disabled={pending} className={aBtn("primary", "md")}>{pending ? "Sending…" : "Save and send quote"}</button>
           </PriceField>
         </div>

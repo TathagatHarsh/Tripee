@@ -60,9 +60,12 @@ type Sort = (typeof SORTS)[number]["value"];
 export default async function ShopPage({
   searchParams,
 }: {
-  searchParams: Promise<{ category?: string; q?: string; sort?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { category, q, sort } = await searchParams;
+  // `?q=a&q=b` arrives as an array; the first value wins.
+  const params = await searchParams;
+  const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  const [category, q, sort] = [first(params.category), first(params.q), first(params.sort)];
   const [catalog, all] = await Promise.all([getCatalogSnapshot(), listCakes()]);
 
   const active = category ? categoryBySlug(category) : undefined;

@@ -72,7 +72,8 @@ describe.skipIf(!url)('invoice numbering on isolated PostgreSQL', () => {
       expect(sys?.filename).toMatch(/^INV-\d{4}-\d{5,}\.pdf$/);
       expect(Buffer.from(sys!.bytes.slice(0, 5)).toString()).toBe('%PDF-');
       expect(await loadInvoicePdf({ ref: o.ref }, { userId: user.id })).not.toBeNull();
-      expect(await loadInvoicePdf({ ref: o.ref }, { guestRefs: [o.ref] })).not.toBeNull();
+      // An account's order is not opened by the guest cookie, even one naming it (shared browser after sign-out).
+      expect(await loadInvoicePdf({ ref: o.ref }, { guestRefs: [o.ref] })).toBeNull();
       expect(await loadInvoicePdf({ ref: o.ref }, { userId: 'someone-else' })).toBeNull();
       expect(await loadInvoicePdf({ ref: o.ref }, { guestRefs: ['MC-OTHER'] })).toBeNull();
       expect(await loadInvoicePdf({ id: plain.id }, 'admin')).toBeNull(); // never invoiced

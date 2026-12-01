@@ -200,7 +200,9 @@ export async function getOrder(owner: OrderOwner, ref: string) {
   const where: Prisma.OrderWhereInput =
     "userId" in owner
       ? { ref, userId: owner.userId }
-      : { ref: { in: owner.guestRefs.filter((r) => r === ref) } };
+      : // The cookie only ever vouches for guest orders: an account's order needs that account,
+        // so a shared browser stops showing it once its owner signs out.
+        { ref: { in: owner.guestRefs.filter((r) => r === ref) }, userId: null };
 
   const [order, catalog] = await Promise.all([
     db.order.findFirst({

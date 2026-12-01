@@ -1,5 +1,6 @@
 import { BrandLogo } from "@/components/BrandLogo";
 import Link from "next/link";
+import { PopoverLink } from "@/components/shared/PopoverLink";
 import { AccountMenu } from "@/components/AccountMenu";
 import { CartBadge } from "@/components/shop/CartBadge";
 import { WellnessBar } from "@/components/shop/WellnessPromise";
@@ -219,11 +220,12 @@ function NavLink({
    menu has to close by hand because it stays mounted across the same hop. */
 function DrawerLink({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <Link
+    <PopoverLink
       href={href}
+      closes="shop-drawer"
       className="flex min-h-12 items-center rounded-s-sm px-3 text-[1rem] text-s-cocoa transition-colors hover:bg-s-cream-deep"
     >
       {children}
-    </Link>
+    </PopoverLink>
   );
 }

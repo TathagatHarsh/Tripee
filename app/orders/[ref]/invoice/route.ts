@@ -21,15 +21,16 @@ export async function GET(_req: Request, { params }: { params: Promise<{ ref: st
   const { ref } = await params;
   const guestRefs = await readGuestOrderRefs();
 
-  let reader: InvoiceReader;
-  if (guestRefs.includes(ref)) reader = { guestRefs };
-  else {
+  /* The cookie opens guest orders only; an account order it also names (bought
+     while signed in) still needs its owner's session, so a shared browser stops
+     serving it once they sign out. */
+  let invoice = guestRefs.includes(ref) ? await loadInvoicePdf({ ref }, { guestRefs }) : null;
+  if (!invoice) {
     const viewer = await getViewer();
     if (!viewer) return notFound();
-    reader = allows(viewer.profile.role, "ADMIN") ? "admin" : { userId: viewer.profile.id };
+    const reader: InvoiceReader = allows(viewer.profile.role, "ADMIN") ? "admin" : { userId: viewer.profile.id };
+    invoice = await loadInvoicePdf({ ref }, reader);
   }
-
-  const invoice = await loadInvoicePdf({ ref }, reader);
   if (!invoice) return notFound();
 
   return new Response(Buffer.from(invoice.bytes), {

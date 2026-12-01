@@ -2,9 +2,9 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist, type PersistStorage } from "zustand/middleware";
 import { CakeChoices } from "./cakes";
-import { MAX_QTY } from "./checkout";
+import { MAX_CAKES, MAX_QTY } from "./checkout";
 
 /**
  * The shopping cart.
@@ -108,6 +108,35 @@ interface CartState {
   replace: (id: string, line: Omit<CartLine, "id">) => void;
 }
 
+/**
+ * localStorage that never throws. Blocked site data (getter throws) or a
+ * corrupt value (JSON.parse throws) reads as an empty cart instead of leaving
+ * the store unhydrated forever — and because a storage always exists,
+ * `useCart.persist` always exists too.
+ */
+const safeStorage: PersistStorage<Pick<CartState, "lines">> = {
+  getItem: (name) => {
+    try {
+      const raw = localStorage.getItem(name);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  },
+  setItem: (name, value) => {
+    try {
+      localStorage.setItem(name, JSON.stringify(value));
+    } catch {
+      /* blocked or full: the cart lives for this tab only */
+    }
+  },
+  removeItem: (name) => {
+    try {
+      localStorage.removeItem(name);
+    } catch {}
+  },
+};
+
 export const useCart = create<CartState>()(
   persist(
     (set) => ({
@@ -117,11 +146,13 @@ export const useCart = create<CartState>()(
         set((s) => {
           const id = lineId(slug, variantId, choices);
           const at = s.lines.findIndex((l) => l.id === id);
+          const room = roomFor(s.lines, id);
           if (at === -1) {
-            return { lines: [...s.lines, { id, slug, variantId, choices, qty: clamp(qty) }] };
+            const q = Math.min(clamp(qty), room);
+            return q < 1 ? s : { lines: [...s.lines, { id, slug, variantId, choices, qty: q }] };
           }
           const lines = [...s.lines];
-          lines[at] = { ...lines[at], qty: clamp(lines[at].qty + qty) };
+          lines[at] = { ...lines[at], qty: Math.min(clamp(lines[at].qty + qty), room) };
           return { lines };
         }),
 
@@ -130,7 +161,7 @@ export const useCart = create<CartState>()(
           lines:
             qty <= 0
               ? s.lines.filter((l) => l.id !== id)
-              : s.lines.map((l) => (l.id === id ? { ...l, qty: clamp(qty) } : l)),
+              : s.lines.map((l) => (l.id === id ? { ...l, qty: Math.min(clamp(qty), roomFor(s.lines, id)) } : l)),
         })),
 
       remove: (id) => set((s) => ({ lines: s.lines.filter((l) => l.id !== id) })),
@@ -139,12 +170,18 @@ export const useCart = create<CartState>()(
       replace: (oldId, line) => set(s => {
         const id = lineId(line.slug, line.variantId, line.choices);
         const other = s.lines.find(l => l.id === id && l.id !== oldId);
-        return { lines: [...s.lines.filter(l => l.id !== oldId && l.id !== id), { ...line, id, qty: clamp(line.qty + (other?.qty ?? 0)) }] };
+        const rest = s.lines.filter(l => l.id !== oldId && l.id !== id);
+        return { lines: [...rest, { ...line, id, qty: Math.min(clamp(line.qty + (other?.qty ?? 0)), roomFor(rest, id)) }] };
       }),
     }),
     {
       name: "makemycake.cart",
-      storage: createJSONStorage(() => localStorage),
+      storage: safeStorage,
+      /* zustand swallows an error thrown while restoring, which would leave every
+         cart-gated page on its skeleton with nothing in the console. Say so. */
+      onRehydrateStorage: () => (_state, error) => {
+        if (error) console.error("cart_rehydrate_failed", error);
+      },
       partialize: (s) => ({ lines: s.lines }),
       /* Rehydrate after mount so the server and the client render the same first
          frame — without this the empty cart flashes over a full one, and in a
@@ -169,6 +206,7 @@ export const useCart = create<CartState>()(
         if (!Array.isArray(raw)) return current;
 
         const lines: CartLine[] = [];
+        let total = 0;
         for (const entry of raw) {
           if (typeof entry !== "object" || entry === null) continue;
           const e = entry as Partial<CartLine>;
@@ -176,12 +214,16 @@ export const useCart = create<CartState>()(
           if (typeof e.variantId !== "string" || !e.variantId) continue;
           const parsed = CakeChoices.safeParse(e.choices);
           if (!parsed.success) continue;
+          // A cart saved before the order limit was enforced keeps its first 20 cakes.
+          const qty = Math.min(clamp(Number(e.qty) || 1), MAX_CAKES - total);
+          if (qty < 1) continue;
+          total += qty;
           lines.push({
             id: lineId(e.slug, e.variantId, parsed.data),
             slug: e.slug,
             variantId: e.variantId,
             choices: parsed.data,
-            qty: clamp(Number(e.qty) || 1),
+            qty,
           });
         }
         return { ...current, lines };
@@ -203,6 +245,15 @@ function clamp(n: number): number {
   return Math.max(1, Math.min(MAX_QTY, Math.trunc(n)));
 }
 
+/**
+ * How many cakes line `id` may hold before the cart passes `MAX_CAKES`, the
+ * per-order limit /api/price and /api/orders enforce. Past it the basket could
+ * never be quoted, so the cart clamps rather than taking the cakes.
+ */
+function roomFor(lines: readonly CartLine[], id: string): number {
+  return MAX_CAKES - lines.reduce((n, l) => (l.id === id ? n : n + l.qty), 0);
+}
+
 let started = false;
 
 /**
@@ -211,15 +262,15 @@ let started = false;
  */
 export function useCartHydrated(): boolean {
   const hydrated = useSyncExternalStore(
-    (onChange) => useCart.persist.onFinishHydration(onChange),
-    () => useCart.persist.hasHydrated(),
+    (onChange) => useCart.persist?.onFinishHydration(onChange) ?? (() => {}),
+    () => useCart.persist?.hasHydrated() ?? true,
     () => false,
   );
 
   useEffect(() => {
     if (started) return;
     started = true;
-    void useCart.persist.rehydrate();
+    void useCart.persist?.rehydrate();
   }, []);
 
   return hydrated;

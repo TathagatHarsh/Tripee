@@ -193,7 +193,8 @@ export const EGG_LABEL: Record<EggType, string> = {
  * however available its own flag says it is.
  */
 export function sellable(product: CakeProductView): CakeVariantView[] {
-  if (!product.isAvailable) return [];
+  // No production spec, no docket: checkout refuses it, so nothing may offer it.
+  if (!product.isAvailable || !product.productionSpec) return [];
   return product.variants.filter((v) => v.isAvailable);
 }
 
