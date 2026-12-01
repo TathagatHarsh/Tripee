@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 vi.mock('../lib/log', () => ({ log: vi.fn() }));
+const loadInvoicePdf = vi.hoisted(() => vi.fn(async () => null));
+vi.mock('../lib/invoiceLoad', () => ({ loadInvoicePdf }));
 const mocks = vi.hoisted(() => ({ findMany: vi.fn(), updateMany: vi.fn() }));
 vi.mock('../lib/db', () => ({ db: { notificationOutbox: mocks } }));
 import { dispatchPendingNotifications } from '../lib/notifications';
@@ -135,6 +137,14 @@ describe('email channel', () => {
     expect(await dispatchPendingNotifications()).toEqual({ sent: 1, failed: 0 });
     expect(fetchMock.mock.calls[0][0]).toBe('https://api.resend.com/emails');
     expect(row.status).toBe('sent');
+  });
+  it('tells the sender which attempt is the last, so the email goes out without a broken invoice', async () => {
+    row.payload = { subject: 'S', text: 'Your invoice INV/2627/00008 is attached.', html: 'H', invoiceOrderId: 'o1' };
+    row.attempts = 6;
+    expect(await dispatchPendingNotifications()).toEqual({ sent: 0, failed: 1 });
+    row.status = 'failed'; row.availableAt = new Date(0);
+    expect(await dispatchPendingNotifications()).toEqual({ sent: 1, failed: 0 });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).text).toContain('available on request');
   });
   it('marks a Resend 503 as failed for retry', async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 503 });

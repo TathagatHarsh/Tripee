@@ -52,3 +52,19 @@ it('fails the send when the invoice cannot be loaded, so the outbox retries', as
   await expect(sendEmail({ ...row, payload: { ...row.payload, invoiceOrderId: 'o1' } })).rejects.toThrow('email_invoice_missing');
   expect(fetchMock).not.toHaveBeenCalled();
 });
+
+it('on the final attempt, sends without the invoice rather than not at all', async () => {
+  loadInvoicePdf.mockRejectedValue(new Error('render exploded'));
+  const payload = { subject: 'S', text: 'Hi\n\nYour invoice INV/2627/00008 is attached.\n\nBye', html: '<p>Your invoice INV/2627/00008 is attached.</p>', invoiceOrderId: 'o1' };
+  await sendEmail({ ...row, payload }, { finalAttempt: true });
+  const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+  expect(body).not.toHaveProperty('attachments');
+  expect(body.text).toContain('Your invoice INV/2627/00008 is available on request: just reply to this email.');
+  expect(body.html).toContain('Your invoice INV/2627/00008 is available on request: just reply to this email.');
+});
+
+it('before the final attempt, a failed invoice still fails the send for retry', async () => {
+  loadInvoicePdf.mockRejectedValue(new Error('render exploded'));
+  await expect(sendEmail({ ...row, payload: { ...row.payload, invoiceOrderId: 'o1' } })).rejects.toThrow('render exploded');
+  expect(fetchMock).not.toHaveBeenCalled();
+});

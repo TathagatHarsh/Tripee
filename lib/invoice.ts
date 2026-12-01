@@ -51,11 +51,20 @@ export interface InvoiceDoc {
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const field = (o: unknown, k: string): unknown => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined);
 
-/** Shares `total` across `weights`, the last absorbing rounding, so the parts sum exactly. */
+/**
+ * Shares `total` paise across `weights` so the parts sum exactly, by largest
+ * remainder: each part is its exact share rounded down, and the paise left over
+ * go one each to the parts that lost the most. No part is more than a paisa off
+ * its exact share, and none goes negative.
+ */
 function apportion(total: number, weights: number[]): number[] {
   const whole = weights.reduce((a, b) => a + b, 0);
-  const parts = weights.map((w) => (whole ? Math.round((total * w) / whole) : 0));
-  parts[parts.length - 1] = total - parts.slice(0, -1).reduce((a, b) => a + b, 0);
+  if (!whole) return weights.map((_, i) => (i === weights.length - 1 ? total : 0));
+  const exact = weights.map((w) => (total * w) / whole);
+  const parts = exact.map(Math.floor);
+  let left = total - parts.reduce((a, b) => a + b, 0);
+  const byRemainder = exact.map((e, i) => [e - parts[i], i] as const).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  for (let k = 0; left > 0; k = (k + 1) % parts.length, left--) parts[byRemainder[k][1]]++;
   return parts;
 }
 
@@ -91,8 +100,7 @@ export function buildInvoice(order: InvoiceOrder, bakery: { address: string; fss
 
   const taxablePaise = taxables.reduce((a, b) => a + b, 0);
   const gst = order.totalPaise - taxablePaise;
-  const taxes = taxables.map((t) => Math.round(t * rate));
-  taxes[taxes.length - 1] = gst - taxes.slice(0, -1).reduce((a, b) => a + b, 0);
+  const taxes = apportion(gst, taxables);
 
   const lines = items.map(([description, hsn], i) => ({
     description, hsn, qty: 1, taxablePaise: taxables[i], taxPaise: taxes[i], totalPaise: taxables[i] + taxes[i],
