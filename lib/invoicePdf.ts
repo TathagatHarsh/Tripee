@@ -1,5 +1,5 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
-import { formatRs, type InvoiceDoc } from "./invoice";
+import { formatRs, type InvoiceDoc, type InvoiceLine } from "./invoice";
 
 /**
  * The invoice as an A4 PDF, drawn with pdf-lib's built-in Helvetica so it
@@ -20,8 +20,41 @@ const FIXED_DATE = (ddmmyyyy: string) => {
 };
 
 // Columns: [left x, right x]; text is left-aligned in the first two, numbers right-aligned in the rest.
-// Total is sized for "1,00,000.00"; Tax for "2.5%+2.5%" at 7.5pt, with a gap between them.
+// Total is sized for "1,00,000.00"; GST (the line's tax, CGST+SGST at the rate in the totals) for "10,000.00".
 const COL = { desc: [M, 228], hsn: [236, 285], qty: [290, 310], rate: [315, 370], taxable: [375, 430], tax: [435, 478], total: [490, RIGHT] } as const;
+
+const amount = (paise: number) => formatRs(paise).slice(4);
+
+/** The numeric cells of one item row, as printed. */
+export function lineCells(line: InvoiceLine) {
+  return {
+    hsn: line.hsn,
+    qty: String(line.qty),
+    rate: amount(line.taxablePaise / line.qty),
+    taxable: amount(line.taxablePaise),
+    tax: amount(line.taxPaise),
+    total: amount(line.totalPaise),
+  };
+}
+
+/** Word-wraps to `width`, hard-breaking any single word wider than the column. */
+export function wrapText(s: string, width: number, measure: (t: string) => number): string[] {
+  const out: string[] = [];
+  let line = "";
+  for (let word of s.split(/\s+/).filter(Boolean)) {
+    while (measure(word) > width) {
+      if (line) { out.push(line); line = ""; }
+      let n = word.length - 1;
+      while (n > 1 && measure(word.slice(0, n)) > width) n--;
+      out.push(word.slice(0, n));
+      word = word.slice(n);
+    }
+    const next = line ? `${line} ${word}` : word;
+    if (measure(next) <= width) line = next;
+    else { out.push(line); line = word; }
+  }
+  return line || !out.length ? [...out, line] : out;
+}
 
 export async function renderInvoicePdf(doc: InvoiceDoc): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
@@ -48,17 +81,8 @@ export async function renderInvoicePdf(doc: InvoiceDoc): Promise<Uint8Array> {
     page.drawText(t, { x: x - font.widthOfTextAtSize(t, size), y: at, size, font, color });
   };
   const rule = (at: number) => page.drawLine({ start: { x: M, y: at }, end: { x: RIGHT, y: at }, thickness: 0.6, color: RULE });
-  const wrap = (s: string, width: number, size: number, font = regular): string[] => {
-    const out: string[] = [];
-    let line = "";
-    for (const word of safe(font, s).split(/\s+/)) {
-      const next = line ? `${line} ${word}` : word;
-      if (font.widthOfTextAtSize(next, size) <= width || !line) line = next;
-      else { out.push(line); line = word; }
-    }
-    return [...out, line];
-  };
-  const amount = (paise: number) => formatRs(paise).slice(4);
+  const wrap = (s: string, width: number, size: number, font = regular): string[] =>
+    wrapText(safe(font, s), width, (t) => font.widthOfTextAtSize(t, size));
 
   // Seller.
   text("TAX INVOICE", M, y, 22, bold); y -= 32;
@@ -92,7 +116,7 @@ export async function renderInvoicePdf(doc: InvoiceDoc): Promise<Uint8Array> {
     right("Qty", COL.qty[1], y, 9, bold);
     right("Rate", COL.rate[1], y, 9, bold);
     right("Taxable", COL.taxable[1], y, 9, bold);
-    right("Tax", COL.tax[1], y, 9, bold);
+    right("GST", COL.tax[1], y, 9, bold);
     right("Total", COL.total[1], y, 9, bold);
     y -= 8; rule(y); y -= 14;
   };
@@ -101,12 +125,13 @@ export async function renderInvoicePdf(doc: InvoiceDoc): Promise<Uint8Array> {
   for (const line of doc.lines) {
     const desc = wrap(line.description, COL.desc[1] - COL.desc[0], 9);
     if (y - desc.length * 12 < 120) { page = pdf.addPage([W, H]); y = H - M - 10; header(); }
-    text(line.hsn, COL.hsn[0], y);
-    right(String(line.qty), COL.qty[1], y);
-    right(amount(line.taxablePaise / line.qty), COL.rate[1], y);
-    right(amount(line.taxablePaise), COL.taxable[1], y);
-    right(`${half}+${half}`, COL.tax[1], y, 7.5);
-    right(amount(line.totalPaise), COL.total[1], y);
+    const cell = lineCells(line);
+    text(cell.hsn, COL.hsn[0], y);
+    right(cell.qty, COL.qty[1], y);
+    right(cell.rate, COL.rate[1], y);
+    right(cell.taxable, COL.taxable[1], y);
+    right(cell.tax, COL.tax[1], y);
+    right(cell.total, COL.total[1], y);
     for (const d of desc) { text(d, COL.desc[0], y); y -= 12; }
     y -= 6;
   }

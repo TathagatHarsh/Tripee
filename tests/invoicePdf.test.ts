@@ -1,7 +1,7 @@
 import { PDFDocument } from "pdf-lib";
 import { expect, it } from "vitest";
 import type { InvoiceDoc } from "../lib/invoice";
-import { renderInvoicePdf } from "../lib/invoicePdf";
+import { lineCells, renderInvoicePdf, wrapText } from "../lib/invoicePdf";
 
 const doc = (over: Partial<InvoiceDoc> = {}): InvoiceDoc => ({
   seller: { name: "MakeYourCakes (Bhuvi Enterprises)", addressLines: ["Plot No 29, MLR Colony, Ahmedguda", "Telangana 501301"], gstin: "36FZTPP6443R1Z0", fssai: "23624029001006", state: "Telangana (36)" },
@@ -32,4 +32,16 @@ it("paginates", async () => {
   const line = doc().lines[0];
   const pdf = await PDFDocument.load(await renderInvoicePdf(doc({ lines: Array.from({ length: 40 }, () => line) })));
   expect(pdf.getPageCount()).toBeGreaterThanOrEqual(2);
+});
+
+it("prints each line's tax amount, not just the rate", () => {
+  expect(lineCells({ description: "Cake", hsn: "1905", qty: 1, taxablePaise: 79900, taxPaise: 3995, totalPaise: 83895 }))
+    .toEqual({ hsn: "1905", qty: "1", rate: "799.00", taxable: "799.00", tax: "39.95", total: "838.95" });
+});
+
+it("hard-breaks a word wider than the column", () => {
+  const measure = (s: string) => s.length; // one unit per character
+  const lines = wrapText("Happy SuperCalifragilisticExpialidocious cake", 10, measure);
+  expect(lines.every((l) => measure(l) <= 10)).toBe(true);
+  expect(lines.join("").replaceAll(" ", "")).toBe("HappySuperCalifragilisticExpialidociouscake");
 });

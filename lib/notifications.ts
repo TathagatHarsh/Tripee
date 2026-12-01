@@ -99,7 +99,7 @@ export async function dispatchPendingNotifications(limit = 20): Promise<{
     try {
       // A WhatsApp send keeps Meta's message id, so a reply quoting it can be matched (lib/whatsappInbound).
       const providerMessageId = candidate.channel === "whatsapp" ? await sendWhatsAppRow(candidate)
-        : (await (candidate.channel === "email" ? sendEmail(candidate) : sendWebhook(candidate)), null);
+        : (await (candidate.channel === "email" ? sendEmail(candidate, { finalAttempt: candidate.attempts + 1 >= MAX_ATTEMPTS }) : sendWebhook(candidate)), null);
       const completed = await db.notificationOutbox.updateMany({
         where: claim,
         data: { status: "sent", sentAt: new Date(), lastError: null, providerMessageId },

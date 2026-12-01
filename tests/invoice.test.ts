@@ -60,6 +60,29 @@ describe("buildInvoice", () => {
     expect(d.cgstPaise + d.sgstPaise).toBe(5000);
   });
 
+  it("keeps the delivery line's tax exact when cake lines round", () => {
+    const d = buildInvoice(order({
+      totalPaise: 120750, productSubtotalPaise: 100000, deliveryFeePaise: 15000,
+      priceBreakdown: { subtotal: 115000, gstRate: 0.05, gst: 5750, total: 120750 },
+      cakes: [33333, 33333, 33334].map((s) => ({ cakeName: "Cake", variantLabel: null, priceBreakdown: { subtotal: s } })),
+    }), bakery, 0.05);
+    expect(d.lines[3]).toMatchObject({ description: "Delivery charges", taxPaise: 750 });
+    expect(sum(d.lines.map((l) => l.taxPaise))).toBe(5750);
+  });
+
+  it("never gives a line negative tax or more than a paisa off its exact tax", () => {
+    const d = buildInvoice(order({
+      totalPaise: 10616, productSubtotalPaise: 10100, deliveryFeePaise: 10,
+      priceBreakdown: { subtotal: 10110, gstRate: 0.05, gst: 506, total: 10616 },
+      cakes: Array.from({ length: 10 }, () => ({ cakeName: "Cupcake", variantLabel: null, priceBreakdown: { subtotal: 1010 } })),
+    }), bakery, 0.05);
+    for (const l of d.lines) {
+      expect(l.taxPaise).toBeGreaterThanOrEqual(0);
+      expect(Math.abs(l.taxPaise - l.taxablePaise * 0.05)).toBeLessThanOrEqual(1);
+    }
+    expect(sum(d.lines.map((l) => l.taxPaise))).toBe(506);
+  });
+
   it("uses the order's frozen rate", () => {
     const d = buildInvoice(order({
       totalPaise: 111982, priceBreakdown: { subtotal: 94900, gstRate: 0.18, gst: 17082, total: 111982 },
