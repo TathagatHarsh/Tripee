@@ -37,6 +37,16 @@ describe('builders', () => {
     expect(params(m, 'header')[0].image.link).toContain('/api/whatsapp/photo/ord1?s=');
     expect(bodyTexts(m)).toEqual(['MC-AB12CD', '1,250', 'Chocolate Truffle · 1kg · eggless · message "Happy Birthday"', 'Sat 10 Oct, 4:00 pm', 'Jubilee Hills, Hyderabad 500033', 'Asha · +91 98765 43210']);
   });
+  it('adminNewOrderMessage in admin kitchen: v3 with Baking / Out for delivery / Delivered buttons', () => {
+    const m = adminNewOrderMessage({ ...facts, customerContact: 'Asha' }, true);
+    expect(m).toMatchObject({ type: 'template', name: 'admin_new_order_v3' });
+    expect(bodyTexts(m)).toHaveLength(6);
+    expect((m as any).components.filter((c: any) => c.type === 'button')).toEqual([
+      { type: 'button', sub_type: 'quick_reply', index: '0', parameters: [{ type: 'payload', payload: 'kitchen:baking MC-AB12CD' }] },
+      { type: 'button', sub_type: 'quick_reply', index: '1', parameters: [{ type: 'payload', payload: 'kitchen:out for delivery MC-AB12CD' }] },
+      { type: 'button', sub_type: 'quick_reply', index: '2', parameters: [{ type: 'payload', payload: 'kitchen:delivered MC-AB12CD' }] },
+    ]);
+  });
   it('adminNewOrderMessage contact: someone-else order, and "-" when missing', () => {
     const c = orderContacts({ customerName: 'Asha', customerPhone: '9876543210', recipientName: 'Ravi', deliveryLocation: { phone: '9123456789' } });
     expect(c.admin).toBe('Asha · +91 98765 43210 (deliver to Ravi · +91 91234 56789)');

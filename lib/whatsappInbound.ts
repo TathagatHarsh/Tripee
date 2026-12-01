@@ -129,7 +129,9 @@ export async function handleInbound(msg: InboundMessage): Promise<void> {
   // an admin number falls through, since an admin's phone may also be a bakery's.
   if (adminNumbers().includes(from)) {
     if (await db.notificationOutbox.findUnique({ where: { dedupeKey: `wa-reply:${msg.id}:${from}` }, select: { id: true } })) return;
-    const command = adminKitchen() && !msg.payload ? parseAdminCommand(msg.text) : null;
+    // A tap on admin_new_order_v3 carries the same words as typing, plus the order number.
+    const typed = msg.payload ? (msg.payload.startsWith("kitchen:") ? msg.payload.slice("kitchen:".length) : null) : msg.text;
+    const command = adminKitchen() ? parseAdminCommand(typed) : null;
     if (command) {
       const { orderId, text } = await adminOrderMove(command);
       return void (await queueWhatsApp(db, { orderId, kind: "status_changed", to: [from], dedupeKey: `wa-reply:${msg.id}`, message: textMessage(text) }));

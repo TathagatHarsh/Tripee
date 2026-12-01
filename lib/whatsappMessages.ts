@@ -107,13 +107,18 @@ export function offerMessage(
   };
 }
 
-export function adminNewOrderMessage(f: OrderFacts): WhatsAppMessage {
+/**
+ * `kitchen`: the admin makes and delivers the order, so v3 carries the vendor's step buttons.
+ * Quick replies on a template stay tappable, and each payload is a typed admin command (whatsappInbound).
+ */
+export function adminNewOrderMessage(f: OrderFacts, kitchen = false): WhatsAppMessage {
   return {
     type: "template",
-    name: "admin_new_order_v2",
+    name: kitchen ? "admin_new_order_v3" : "admin_new_order_v2",
     components: [
       header(f.orderId),
       body(cleanParam(f.ref), cleanParam(rupees(f.totalPaise)), cleanParam(f.cake), cleanParam(formatDue(f.dueAt)), cleanParam(f.area, 250), cleanParam(f.customerContact, 250)), // the admin delivers: the pincode and number must survive
+      ...(kitchen ? ["baking", "out for delivery", "delivered"].map((step, i) => quickReply(i, `kitchen:${step} ${f.ref}`)) : []),
     ],
   };
 }

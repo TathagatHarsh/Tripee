@@ -99,7 +99,11 @@ The ten bakery, admin and customer templates: category **Utility**, language **E
 | `admin_custom_request_v2` | Image (customer's reference photo) | `🎂 *New custom cake request {{1}}*` / blank / `Size: {{2}}` / `Message on cake: {{3}}` / `Delivery: {{4}}` / blank / `Customer: {{5}}` / `Address: {{6}}` / blank / `Tap Quote price, or reply to this message with the total price (delivery included), e.g. 1800.` (each `/` is a line break) | In this order: URL **📍 Open in Google Maps** → `https://www.google.com/maps/search/?api=1&query={{1}}` (the customer's pin as `lat,lng`), quick reply **Quote price**, quick reply **Cancel request** |
 | `custom_quote` | Image (customer's reference photo) | `Good news, we can make your custom cake, request {{1}} 🎂 Size: {{2}}. It will be ready for {{3}}. The price is ₹{{4}}, delivery included. Tap the button below to see the details and pay. Your cake is confirmed only once you have paid.` | URL **Pay now** → `https://makeyourcakes.com/c/{{1}}` (the one variable is the quote token), quick reply **Not for me** |
 
-`admin_new_order` is kept in the code's template list but is no longer sent; the admin gets `admin_new_order_v2`. **Deploy note:** merge only after `admin_new_order_v2` is Active in WABA 985694517174842, otherwise admin new-order messages fail with 132001.
+| `admin_new_order_v3` | Image | Same body as `admin_new_order_v2` | Quick reply **Baking**, quick reply **Out for delivery**, quick reply **Delivered** |
+
+With `ADMIN_KITCHEN=true` the admin gets `admin_new_order_v3` instead of v2: the vendor's step buttons, on the admin's own alert. Each button's payload is `kitchen:<words> <MC-ref>` (e.g. `kitchen:delivered MC-1234`) and runs exactly like typing those words. Quick replies on a template stay tappable, so no reply window is needed. **Deploy note:** `admin_new_order_v3` must be Active in WABA 985694517174842 before this code ships, or admin-kitchen alerts fail with 132001.
+
+`admin_new_order` is kept in the code's template list but is no longer sent; the admin gets `admin_new_order_v2` (v3 in admin kitchen). **Deploy note:** merge only after `admin_new_order_v2` is Active in WABA 985694517174842, otherwise admin new-order messages fail with 132001.
 
 Variables:
 

@@ -92,7 +92,7 @@ export async function markDeliveryFailed(providerMessageId: string, code: number
 export async function whatsappNewOrder(tx: Tx, orderId: string) {
   if (!whatsappConfigured()) return;
   const facts = await loadOrderFacts(tx, orderId);
-  await queueWhatsApp(tx, { orderId, kind: "new_order", to: adminNumbers(), dedupeKey: `wa:order:${orderId}:new`, message: adminNewOrderMessage(facts) });
+  await queueWhatsApp(tx, { orderId, kind: "new_order", to: adminNumbers(), dedupeKey: `wa:order:${orderId}:new`, message: adminNewOrderMessage(facts, process.env.ADMIN_KITCHEN === "true") });
   /* Orders are created confirmed, so this is the customer's "confirmed". Same key as whatsappOrderStatus's, so it is never sent twice. */
   const { customerPhone } = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { customerPhone: true } });
   await queueWhatsApp(tx, { orderId, kind: "new_order", to: [customerPhone], dedupeKey: `wa:order:${orderId}:confirmed:customer`, message: customerConfirmedMessage(facts) });
