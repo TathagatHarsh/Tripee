@@ -446,7 +446,8 @@ describe.skipIf(!url)('paying a custom quote on isolated PostgreSQL', () => {
   it('turns a paid quote into a confirmed order MakeYourCakes makes itself: no bakery', async () => {
     const { request, proof } = await paidQuote();
     const result = await payCustomRequest(request.id, proof);
-    expect(result).toMatchObject({ kind: 'paid', orderRef: expect.stringMatching(/^MC-/) });
+    // The customer saw CR-XXXXXX on the quote: the order keeps those six characters.
+    expect(result).toMatchObject({ kind: 'paid', orderRef: `MC-${request.ref.slice('CR-'.length)}` });
     const ref = (result as { orderRef: string }).orderRef;
     const order = await db.order.findUniqueOrThrow({ where: { ref }, include: { assignments: true, items: true, events: true } });
     expect(order).toMatchObject({
