@@ -18,11 +18,11 @@ const comp = (m: any, type: string) => m.components.find((c: any) => c.type === 
 const body = (m: any) => comp(m, 'body').parameters.map((p: any) => p.text);
 
 describe("the customer's WhatsApp messages", () => {
-  it('confirmed: cake photo, then [first name, cake, due, area, ref, total]', () => {
+  it('confirmed (client wording, v2): cake photo, then [ref]', () => {
     const m = customerConfirmedMessage(facts);
-    expect(m).toMatchObject({ type: 'template', name: 'customer_order_confirmed' });
+    expect(m).toMatchObject({ type: 'template', name: 'customer_order_confirmed_v2' });
     expect(comp(m, 'header').parameters[0].image.link).toContain('/api/whatsapp/photo/ord1');
-    expect(body(m)).toEqual(['Asha', 'Chocolate Truffle · 1kg · eggless', 'Sat 10 Oct, 4:00 pm', 'Jubilee Hills, Hyderabad, 500033', 'MC-AB12CD', '1,250']);
+    expect(body(m)).toEqual(['MC-AB12CD']);
   });
 
   it('out for delivery: cake photo, then [first name, cake, area, due, ref]', () => {
@@ -32,11 +32,11 @@ describe("the customer's WhatsApp messages", () => {
     expect(body(m)).toEqual(['Asha', 'Chocolate Truffle · 1kg · eggless', 'Jubilee Hills, Hyderabad, 500033', 'Sat 10 Oct, 4:00 pm', 'MC-AB12CD']);
   });
 
-  it('delivered: cake photo, then [first name, ref]', () => {
+  it('delivered (client thank-you, v2, a Marketing template): cake photo, then [ref]', () => {
     const m = customerDeliveredMessage(facts);
-    expect(m).toMatchObject({ type: 'template', name: 'customer_order_delivered' });
+    expect(m).toMatchObject({ type: 'template', name: 'customer_order_delivered_v2' });
     expect(comp(m, 'header').parameters[0].image.link).toContain('/api/whatsapp/photo/ord1');
-    expect(body(m)).toEqual(['Asha', 'MC-AB12CD']);
+    expect(body(m)).toEqual(['MC-AB12CD']);
   });
 
   it('cancelled: no photo; says why when no bakery could take it, never a staff reason', () => {
@@ -50,7 +50,7 @@ describe("the customer's WhatsApp messages", () => {
 
   it('greets "there" when the name is missing', () => {
     for (const customerName of [null, undefined, '', '   '])
-      expect(body(customerDeliveredMessage({ ...facts, customerName }))[0]).toBe('there');
+      expect(body(customerOutForDeliveryMessage({ ...facts, customerName }))[0]).toBe('there');
   });
 
   it('every parameter is already Meta-clean: one line, not empty, unchanged by cleanParam', () => {
@@ -61,11 +61,10 @@ describe("the customer's WhatsApp messages", () => {
 
   it('an ASAP or scheduled order reads as its window, not dueAt (the window end); a legacy order as before', () => {
     const scheduled = { ...facts, slot: 'scheduled', requestedFor: new Date('2026-11-20T10:00:00+05:30'), requestedWindow: '10:00–12:00', dueAt: new Date('2026-11-20T12:00:00+05:30') };
-    expect(body(customerConfirmedMessage(scheduled))[2]).toBe('Fri 20 Nov, 10:00–12:00');
     expect(body(customerOutForDeliveryMessage(scheduled))[3]).toBe('Fri 20 Nov, 10:00–12:00');
     const asap = { ...facts, slot: 'asap', requestedFor: new Date('2026-11-20T13:00:00+05:30'), requestedWindow: '13:00–15:00', dueAt: new Date('2026-11-20T15:00:00+05:30') };
-    expect(body(customerConfirmedMessage(asap))[2]).toBe('Fri 20 Nov, 13:00–15:00');
+    expect(body(customerOutForDeliveryMessage(asap))[3]).toBe('Fri 20 Nov, 13:00–15:00');
     const legacy = { ...facts, slot: 'standard', requestedFor: facts.dueAt, requestedWindow: '10:00–20:00' };
-    expect(body(customerConfirmedMessage(legacy))[2]).toBe('Sat 10 Oct, 4:00 pm');
+    expect(body(customerOutForDeliveryMessage(legacy))[3]).toBe('Sat 10 Oct, 4:00 pm');
   });
 });

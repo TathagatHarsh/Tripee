@@ -126,15 +126,9 @@ export function adminNewOrderMessage(f: OrderFacts, kitchen = false): WhatsAppMe
 /* The customer's four messages: confirmed, out for delivery, delivered and, only if it happens, cancelled. Wording in docs/WHATSAPP.md. */
 const firstName = (name: string | null | undefined) => name?.trim().split(/\s+/)[0] || "there";
 
+/** The client's wording (2026-12-01): "Congratulations! Your order number {{1}} has been confirmed…". */
 export function customerConfirmedMessage(f: OrderFacts): WhatsAppMessage {
-  return {
-    type: "template",
-    name: "customer_order_confirmed",
-    components: [
-      header(f.orderId),
-      body(cleanParam(firstName(f.customerName)), cleanParam(f.cake), cleanParam(formatWhen(f)), cleanParam(f.area), cleanParam(f.ref), cleanParam(rupees(f.totalPaise))),
-    ],
-  };
+  return { type: "template", name: "customer_order_confirmed_v2", components: [header(f.orderId), body(cleanParam(f.ref))] };
 }
 
 export function customerOutForDeliveryMessage(f: OrderFacts): WhatsAppMessage {
@@ -146,7 +140,8 @@ export function customerOutForDeliveryMessage(f: OrderFacts): WhatsAppMessage {
 }
 
 export function customerDeliveredMessage(f: OrderFacts): WhatsAppMessage {
-  return { type: "template", name: "customer_order_delivered", components: [header(f.orderId), body(cleanParam(firstName(f.customerName)), cleanParam(f.ref))] };
+  // The client's thank-you. Meta files it as Marketing ("we would love to bake for you again"), so it costs more and may be skipped for customers who muted marketing.
+  return { type: "template", name: "customer_order_delivered_v2", components: [header(f.orderId), body(cleanParam(f.ref))] };
 }
 
 /** No photo: a cancelled cake isn't one to show. The staff reason never reaches the customer. */

@@ -156,12 +156,12 @@ describe.skipIf(!url)('WhatsApp messages for every order step on isolated Postgr
     await db.order.update({ where: { id: order.id }, data: { customerPhone: '99887 76655', customerName: 'Asha Rao' } });
     await db.$transaction(tx => whatsappNewOrder(tx, order.id));
     const [confirmed] = (await wa(order.id)).filter(r => r.destination === '919988776655');
-    expect(confirmed.payload).toMatchObject({ type: 'template', name: 'customer_order_confirmed' });
-    expect(bodyText(confirmed)[0]).toBe('Asha'); expect(bodyText(confirmed)[1]).toContain('Chocolate Truffle');
+    expect(confirmed.payload).toMatchObject({ type: 'template', name: 'customer_order_confirmed_v2' });
+    expect(bodyText(confirmed)).toEqual([order.ref]);
     await applyStatusTransition(order.ref, 'in_kitchen', null);
     await applyStatusTransition(order.ref, 'out_for_delivery', null);
     await applyStatusTransition(order.ref, 'delivered', null);
-    expect(await customerTemplates(order.id)).toEqual(['customer_order_confirmed', 'customer_out_for_delivery', 'customer_order_delivered']);
+    expect(await customerTemplates(order.id)).toEqual(['customer_order_confirmed_v2', 'customer_out_for_delivery', 'customer_order_delivered_v2']);
   });
   it('a cancelled customer is told, without the staff cancel reason', async () => {
     const { order } = await fixture();
@@ -276,7 +276,7 @@ describe.skipIf(!url)('WhatsApp messages for every order step on isolated Postgr
       expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('out_for_delivery');
       await handleInbound({ id: 'wamid.k2', from: ADMIN, text: `delivered ${order.ref}` });
       expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('delivered');
-      expect(await customerTemplates(order.id)).toEqual(['customer_out_for_delivery', 'customer_order_delivered']);
+      expect(await customerTemplates(order.id)).toEqual(['customer_out_for_delivery', 'customer_order_delivered_v2']);
       expect(await adminReplies(order.id)).toEqual([`✅ ${order.ref}: Out for delivery`, `✅ ${order.ref}: Delivered`]);
     });
     it('the new-order buttons move the order like typing does', async () => {

@@ -118,6 +118,13 @@ Variables:
 
 ### Customer templates
 
+**Since 2026-12-01 (client's wording)** the confirmed and delivered messages are `customer_order_confirmed_v2` and `customer_order_delivered_v2`. Both have an image header (the cake photo) and a single variable, `{{1}}` = order ref. The v1 sections below are kept for history.
+
+- `customer_order_confirmed_v2` (Utility): `Congratulations! 🎉` / blank / `Your order number {{1}} has been confirmed. It will be delivered as per the slot.` / blank / `Thank you for shopping with us. We truly appreciate your support!`
+- `customer_order_delivered_v2` (**Marketing**: Meta rejects it as Utility because of "bake for you again"): `Your order {{1}} has been delivered.` / blank / `Thank you for making us part of your celebration! ❤️` / blank / `We hope you enjoyed your cake.` / blank / `We would love to bake for you again. Whenever you have a special occasion or a cake idea in mind, we're just a message away!` / blank / `*Your Idea. Your Cake. Your Celebration.* 🎂`. As a Marketing template it costs more per send, and WhatsApp may not deliver it to customers who limit marketing messages.
+
+**Deploy note:** both v2 templates must be Active in WABA 985694517174842 before this code ships, or those customer messages fail with 132001.
+
 For a cake order, the customer gets these four and nothing else. (A custom-cake request, before it is paid and becomes an order, gets `custom_quote`, plus an `order_update` if no bakery could quote it or it is cancelled; see Custom cakes below.) The line breaks below are part of the approved text; parameters themselves never contain one. The footer is fixed text. `{{1}}` is always the customer's first name, or "there" when we don't have one.
 
 **`customer_order_confirmed`**: sent once, when the order is confirmed (at checkout, since orders are created confirmed). Header: image (the cake photo).
