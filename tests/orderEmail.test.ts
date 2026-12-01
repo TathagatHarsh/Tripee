@@ -91,7 +91,7 @@ describe('queueOrderConfirmationEmail', () => {
   });
 
   it('names the invoice in the payload and the text when the order has one', async () => {
-    vi.stubEnv('RESEND_API_KEY', 're_test');
+    vi.stubEnv('RESEND_API_KEY', 're_test'); vi.stubEnv('EMAIL_FROM', 'orders@example.com');
     order.customerEmail = 'asha@example.com';
     order.invoiceNo = 'INV/2627/00008';
     await queueOrderConfirmationEmail(tx as never, 'o1');

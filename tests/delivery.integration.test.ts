@@ -179,9 +179,10 @@ describe.skipIf(!url)('delivery lifecycle on isolated PostgreSQL', () => {
       }));
     };
 
-    it('a paid ASAP confirm arriving after 18:00 still creates the order', async () => {
+    // ASAP closes at 14:00 (its 4-hour window must end by 18:00); a payment taken before then still counts.
+    it('a paid ASAP confirm arriving after the ASAP cut-off still creates the order', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
-      vi.setSystemTime(new Date('2026-11-20T17:50:00+05:30'));
+      vi.setSystemTime(new Date('2026-11-20T13:50:00+05:30'));
       const body = basket('asap', '2026-11-20', 'asap');
       const tag = randomUUID().replaceAll('-', '').slice(0, 10);
       const orderId = `order_DA${tag}`, paymentId = `pay_DA${tag}`;
@@ -192,14 +193,14 @@ describe.skipIf(!url)('delivery lifecycle on isolated PostgreSQL', () => {
       expect(intent.status).toBe(200);
       amount = (await intent.json()).amountPaise;
 
-      vi.setSystemTime(new Date('2026-11-20T18:00:05+05:30'));
+      vi.setSystemTime(new Date('2026-11-20T14:00:05+05:30'));
       const payment = { razorpayOrderId: orderId, razorpayPaymentId: paymentId, razorpaySignature: createHmac('sha256', 'secret').update(`${orderId}|${paymentId}`).digest('hex') };
       const res = await post(placeOrder, { ...body, payment });
       const json = await res.json();
       expect(res.status, JSON.stringify(json)).toBe(201);
       const order = await db.order.findUniqueOrThrow({ where: { ref: json.orderId } });
-      expect(order).toMatchObject({ deliverySlot: 'asap', paymentStatus: 'paid', requestedWindow: '20:00–22:00' });
-      expect(order.dueAt).toEqual(new Date('2026-11-20T22:00:05+05:30'));
+      expect(order).toMatchObject({ deliverySlot: 'asap', paymentStatus: 'paid', requestedWindow: '16:00–18:00' });
+      expect(order.dueAt).toEqual(new Date('2026-11-20T18:00:05+05:30'));
     });
 
     afterEach(() => {
