@@ -15,7 +15,7 @@ export interface CustomCake {
   alt: string;
   width?: number;
   height?: number;
-  /** Photos are `/custom/<id>-studio.webp`; videos are `/custom/<id>.mp4` with a `.poster.webp`. */
+  /** Photos are `/custom/<id>-grey.webp`; videos are `/custom/<id>.mp4` with a `.poster.webp`. */
   video?: true;
   /** A photo the admin uploaded (lib/customCakeData): its Blob URL, used instead of /custom/<id>. */
   src?: string;
@@ -72,8 +72,8 @@ export const CUSTOM_CAKES: CustomCake[] = [
 /** The six the home page shows. */
 export const HOME_CUSTOM_IDS = ["jungle-three-tier", "engaged-three-tier-rings", "space-astronaut-moon", "sage-gold-drip", "unicorn-rainbow", "teddy-lilac-two-tier"];
 
-// "-studio": the 2026-12 studio re-shoots get a new URL so cached phone photos are not served.
-export const customSrc = (c: CustomCake) => c.src ?? `/custom/${c.id}${c.video ? ".mp4" : "-studio.webp"}`;
+// "-grey": the 2026-12 grey-background studio shots get a new URL so cached older photos are not served.
+export const customSrc = (c: CustomCake) => c.src ?? `/custom/${c.id}${c.video ? ".mp4" : "-grey.webp"}`;
 export const customPoster = (c: CustomCake) => `/custom/${c.id}.poster.webp`;
 
 /** The link an enquiry carries: the cake's photo (or video) itself, so the bakery sees exactly which one was meant. */
