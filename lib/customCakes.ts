@@ -49,6 +49,10 @@ export const CUSTOM_CAKES: CustomCake[] = [
   { id: "girl-pink-balloons", group: "kids", width: P, height: T, alt: "White cake with a fondant girl in a pink dress and pink balloons" },
   { id: "doll-red-dress-daisies", group: "kids", width: P, height: T, alt: "White and pink cake with a fondant girl in a red dress and sugar daisies" },
   { id: "jungle-sheet-first-birthday", group: "kids", width: P, height: T, alt: "Teal sheet cake with jungle animal toppers for a first birthday" },
+  { id: "butterflies-one-three-tier", group: "kids", width: P, height: T, alt: "Three-tier white first-birthday cake with pink butterflies, purple brushstrokes, pearl balls and gold One and Happy Birthday toppers" },
+  { id: "teddy-hot-air-balloons", group: "kids", width: P, height: T, alt: "Three-tier sky-blue first-birthday cake with teddy bears, clouds and striped hot-air balloons" },
+  { id: "jungle-green-leaves", group: "kids", width: P, height: T, alt: "Jungle birthday cake with a lion, a giraffe, a zebra, an elephant and a leopard among green leaves" },
+  { id: "doll-angel-wings", group: "kids", width: P, height: T, alt: "Three-tier pink and white cake with a doll topper, white feather wings, butterflies, a pink bow and lilies" },
 
   { id: "engaged-three-tier-rings", group: "weddings", width: P, height: T, alt: "Three-tier white and sage Just Engaged cake with roses and a ring topper" },
   { id: "happy-married-lilac", group: "weddings", ...V, alt: "Three-tier lilac Happy Married cake with lilies and orchids" },
@@ -67,6 +71,7 @@ export const CUSTOM_CAKES: CustomCake[] = [
   { id: "pink-bows", group: "celebrations", width: P, height: T, alt: "Pink and cream cake tied with ribbon bows and a piped birthday message" },
   { id: "handwritten-sheet", group: "celebrations", width: P, height: T, alt: "White cream sheet cake with a handwritten chocolate birthday message" },
   { id: "large-sheet-piped", group: "celebrations", width: P, height: T, alt: "Large cream sheet cake with a piped birthday message and a biscuit border" },
+  { id: "crown-pink-bow", group: "celebrations", width: P, height: T, alt: "Two-tier white cake with sugar pearls, a pink tulle bow and a gold crown topper" },
 ];
 
 /** The six the home page shows. */
