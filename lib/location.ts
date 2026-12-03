@@ -9,6 +9,27 @@ export function inHyderabad({ lat, lng }: Point): boolean {
   return lng >= west && lng <= east && lat >= south && lat <= north;
 }
 
+const PAIR = String.raw`(-?\d{1,3}(?:\.\d+)?)`;
+
+/**
+ * Coordinates from what an admin pastes: "17.53, 78.48" or a Google Maps link.
+ * A place link carries the map centre (@lat,lng) and the pin (!3d lat !4d lng);
+ * the pin is the place. Short share links hold no coordinates, so null.
+ */
+export function parseLatLng(text: string): Point | null {
+  const t = text.trim();
+  const m =
+    t.match(new RegExp(`!3d${PAIR}!4d${PAIR}`)) ??
+    t.match(new RegExp(`[?&](?:q|query|ll)=${PAIR},\\s*${PAIR}`)) ??
+    t.match(new RegExp(`@${PAIR},${PAIR}`)) ??
+    t.match(new RegExp(`^${PAIR}\\s*,\\s*${PAIR}$`));
+  if (!m) return null;
+  const lat = Number(m[1]);
+  const lng = Number(m[2]);
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return { lat, lng };
+}
+
 /**
  * An address line without the parts checkout stores in their own fields
  * (locality, city, state, pincode) or "India", so the saved address does not

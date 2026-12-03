@@ -28,6 +28,20 @@ export function coversPoint(vendors: CoverageVendor[], point: Point): boolean {
   );
 }
 
+export type CoverageLocation = {
+  latitude: number;
+  longitude: number;
+  radiusKm: number;
+  isActive: boolean;
+};
+
+/** Whether one of the shop's own active delivery locations reaches this pin. */
+export function locationsCover(locations: CoverageLocation[], point: Point): boolean {
+  return locations.some(
+    (l) => l.isActive && haversine({ lat: l.latitude, lng: l.longitude }, point) <= l.radiusKm,
+  );
+}
+
 /**
  * `SERVICE_AREA=hyderabad` treats every pin in the city as deliverable,
  * whatever bakeries are mapped: for demos and launch, before bakery locations
@@ -40,10 +54,18 @@ export function serviceAreaCovers(point: Point, area: string | undefined): boole
   return area === "hyderabad" && inHyderabad(point);
 }
 
-/** The service area, else coversPoint against the live vendor list. Server only. */
+/**
+ * The service area, else the shop's delivery locations (admin, Delivery page),
+ * else the live bakeries. Server only.
+ */
 export async function isCovered(point: Point): Promise<boolean> {
   if (serviceAreaCovers(point, process.env.SERVICE_AREA)) return true;
   const { db } = await import("./db");
+  const locations = await db.deliveryLocation.findMany({
+    where: { isActive: true },
+    select: { latitude: true, longitude: true, radiusKm: true, isActive: true },
+  });
+  if (locationsCover(locations, point)) return true;
   const vendors = await db.vendor.findMany({
     where: { isActive: true, isAcceptingOrders: true, locationSetAt: { not: null } },
     select: { latitude: true, longitude: true, serviceRadiusKm: true, isActive: true, isAcceptingOrders: true, locationSetAt: true },

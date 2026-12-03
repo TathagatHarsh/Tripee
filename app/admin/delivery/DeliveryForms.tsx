@@ -2,7 +2,8 @@
 
 import { useActionState, useRef, useState } from "react";
 import {
-  addClosedDay, addZone, deleteZone, reopenDay, saveDeliveryRules, saveDeliverySlot, saveMinOrder, saveZone,
+  addClosedDay, addLocation, addZone, deleteLocation, deleteZone, reopenDay, saveDeliveryRules, saveDeliverySlot,
+  saveLocation, saveMinOrder, saveZone,
   type ActionResult,
 } from "../actions";
 import { aBtn, aField, aMonoField } from "@/components/admin/ui";
@@ -299,6 +300,121 @@ export function AddZone({ slots }: { slots: SlotRowData[] }) {
       <div className="flex flex-wrap items-center gap-4">
         <button type="submit" disabled={pending} className={aBtn("primary", "md")}>
           {pending ? "Adding" : "Add zone"}
+        </button>
+        <Status result={result} />
+      </div>
+    </form>
+  );
+}
+
+export interface LocationRowData {
+  id: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  radiusKm: number;
+  isActive: boolean;
+}
+
+function LocationFields({ location }: { location?: LocationRowData }) {
+  const label = "font-a-mono text-a-meta uppercase tracking-[0.1em] text-a-muted";
+  return (
+    <div className="flex flex-wrap gap-x-6 gap-y-3">
+      <label className="flex flex-col gap-1">
+        <span className={label}>Name</span>
+        <input name="name" defaultValue={location?.name ?? ""} maxLength={60} required className={aField("w-56")} />
+      </label>
+      <label className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className={label}>Coordinates or Google Maps link</span>
+        <input
+          name="point"
+          defaultValue={location ? `${location.latitude}, ${location.longitude}` : ""}
+          placeholder="17.535976, 78.481781"
+          required
+          className={aMonoField("w-full min-w-56")}
+        />
+      </label>
+      <label className="flex flex-col gap-1">
+        <span className={label}>Delivers within</span>
+        <span className="flex items-baseline gap-2">
+          <input
+            name="radiusKm"
+            defaultValue={location ? String(location.radiusKm) : "5"}
+            inputMode="decimal"
+            required
+            className={aMonoField("w-20 text-right")}
+          />
+          <span className="font-a-mono text-a-small text-a-muted">km</span>
+        </span>
+      </label>
+    </div>
+  );
+}
+
+export function LocationRow({ location }: { location: LocationRowData }) {
+  const [result, formAction, pending] = useActionState<ActionResult | undefined, FormData>(
+    saveLocation,
+    undefined,
+  );
+  const deleteRef = useRef<HTMLFormElement>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const map = `https://www.google.com/maps?q=${location.latitude},${location.longitude}`;
+
+  return (
+    <li className={`border-b border-a-line last:border-0 ${location.isActive ? "" : "bg-a-sunken"}`}>
+      <div className="flex flex-col gap-3 px-4 py-4">
+        <form action={formAction} className="flex flex-col gap-3">
+          <input type="hidden" name="id" value={location.id} />
+          <LocationFields location={location} />
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="flex items-center gap-2 font-a-mono text-a-small">
+              <input type="checkbox" name="isActive" defaultChecked={location.isActive} className="size-4 accent-ink" />
+              Delivering from here
+            </label>
+            <button type="submit" disabled={pending} className={aBtn("secondary", "md")}>
+              {pending ? "Saving" : "Save location"}
+            </button>
+            <a href={map} target="_blank" rel="noreferrer" className="font-a-mono text-a-meta text-a-muted underline underline-offset-4">
+              View on map
+            </a>
+            <Status result={result} />
+          </div>
+        </form>
+
+        <form ref={deleteRef} action={deleteLocation}>
+          <input type="hidden" name="id" value={location.id} />
+          <button
+            type="button"
+            onClick={() => setConfirmDelete(true)}
+            className="inline-flex min-h-11 items-center font-a-mono text-a-meta text-a-muted underline-offset-4 hover:text-a-bad-ink hover:underline"
+          >
+            Delete this location
+          </button>
+        </form>
+        <ConfirmDialog
+          open={confirmDelete}
+          title={`Delete ${location.name}?`}
+          body="Customers who only this location reaches will not be able to order delivery. To pause it instead, untick Delivering from here."
+          confirmLabel="Delete location"
+          onConfirm={() => { setConfirmDelete(false); deleteRef.current?.requestSubmit(); }}
+          onCancel={() => setConfirmDelete(false)}
+        />
+      </div>
+    </li>
+  );
+}
+
+export function AddLocation() {
+  const [result, formAction, pending] = useActionState<ActionResult | undefined, FormData>(
+    addLocation,
+    undefined,
+  );
+  return (
+    <form action={formAction} className="flex flex-col gap-3 rounded-a border border-a-line bg-a-surface px-4 py-4">
+      <LocationFields />
+      <div className="flex flex-wrap items-center gap-4">
+        <button type="submit" disabled={pending} className={aBtn("primary", "md")}>
+          {pending ? "Adding" : "Add location"}
         </button>
         <Status result={result} />
       </div>

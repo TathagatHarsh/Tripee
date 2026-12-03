@@ -4,7 +4,7 @@ import { db, hasDatabase, NO_DATABASE_MESSAGE } from "@/lib/db";
 import { DEFAULT_DELIVERY_RULES, type DeliveryRules } from "@/lib/deliveryRules";
 import { Notice, PageHeader } from "@/components/admin/ui";
 import {
-  AddZone, ClosedDays, DeliveryRulesForm, MinOrderForm, ZoneRow,
+  AddLocation, AddZone, ClosedDays, LocationRow, DeliveryRulesForm, MinOrderForm, ZoneRow,
   type ClosedDayData, type SlotRowData, type ZoneRowData,
 } from "./DeliveryForms";
 
@@ -33,7 +33,7 @@ export default async function DeliveryAdmin() {
   }
 
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-  const [slotRows, zoneRows, settings, ruleRow, blackouts] = await Promise.all([
+  const [slotRows, zoneRows, settings, ruleRow, blackouts, locations] = await Promise.all([
     db.catalogOption.findMany({
       where: { category: "delivery" },
       orderBy: { sortOrder: "asc" },
@@ -45,7 +45,13 @@ export default async function DeliveryAdmin() {
       where: { date: { gte: new Date(`${today}T00:00:00.000Z`) } },
       orderBy: { date: "asc" },
     }),
+    db.deliveryLocation.findMany({
+      orderBy: { createdAt: "asc" },
+      select: { id: true, name: true, latitude: true, longitude: true, radiusKm: true, isActive: true },
+    }),
   ]);
+  const activeLocations = locations.filter((l) => l.isActive).length;
+  const wholeCity = process.env.SERVICE_AREA === "hyderabad";
 
   /* One row per date: a day is closed for delivery and pickup together. */
   const closedDays: ClosedDayData[] = [
@@ -93,6 +99,36 @@ export default async function DeliveryAdmin() {
       <section className="flex flex-col gap-3">
         <h2 className="text-a-item">Delivery rules</h2>
         <DeliveryRulesForm rules={rules} />
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+          <h2 className="text-a-item">Delivery locations</h2>
+          <p className="font-a-mono text-a-meta text-a-muted">
+            {activeLocations} delivering · {locations.length} total
+          </p>
+        </div>
+        {wholeCity ? (
+          <Notice tone="warn">
+            SERVICE_AREA=hyderabad is set, so every pin in Hyderabad can order delivery and these radii are not enforced. Set SERVICE_AREA=off to deliver only within them.
+          </Notice>
+        ) : activeLocations === 0 ? (
+          <Notice tone="warn">
+            No location is delivering, so every delivery is refused at checkout unless a partner bakery covers the pin. Pickup still works.
+          </Notice>
+        ) : null}
+        {locations.length > 0 && (
+          <ul className="rounded-a border border-a-line bg-a-surface">
+            {locations.map((l) => (
+              <LocationRow key={l.id} location={l} />
+            ))}
+          </ul>
+        )}
+        <p className="max-w-prose font-a-sans text-a-small leading-relaxed text-a-muted">
+          Checkout takes a delivery pin only if it is within the radius of a location that is delivering, measured in a straight line.
+          Paste coordinates, or a full Google Maps link that shows them. Short share links do not carry coordinates.
+        </p>
+        <AddLocation />
       </section>
 
       <section className="flex flex-col gap-3">
