@@ -56,7 +56,7 @@ export function serviceAreaCovers(point: Point, area: string | undefined): boole
 
 /**
  * The service area, else the shop's delivery locations (admin, Delivery page),
- * else the live bakeries. Server only.
+ * else the live bakeries (not while ADMIN_KITCHEN is on). Server only.
  */
 export async function isCovered(point: Point): Promise<boolean> {
   if (serviceAreaCovers(point, process.env.SERVICE_AREA)) return true;
@@ -66,6 +66,8 @@ export async function isCovered(point: Point): Promise<boolean> {
     select: { latitude: true, longitude: true, radiusKm: true, isActive: true },
   });
   if (locationsCover(locations, point)) return true;
+  /* ADMIN_KITCHEN: the admin makes and delivers every order, so no bakery's radius counts. */
+  if (process.env.ADMIN_KITCHEN === "true") return false;
   const vendors = await db.vendor.findMany({
     where: { isActive: true, isAcceptingOrders: true, locationSetAt: { not: null } },
     select: { latitude: true, longitude: true, serviceRadiusKm: true, isActive: true, isAcceptingOrders: true, locationSetAt: true },
