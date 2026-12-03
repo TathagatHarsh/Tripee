@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { AddToCart } from "@/components/shop/AddToCart";
+import { DeliveryCheck } from "@/components/shop/DeliveryCheck";
 import { PriceRoll } from "@/components/shop/PriceRoll";
 import { useVariantPick, VariantChoices } from "@/components/shop/VariantPicker";
 import { MAX_QTY } from "@/lib/cart";
@@ -232,7 +233,9 @@ export function BuyPanel({
         />
       </Group>
 
-      <div className="rounded-s bg-s-cream-deep p-4 text-sm text-s-bark">We deliver across Hyderabad: as soon as {hrs(r.readyMinMinutes)}–{hrs(r.readyMaxMinutes)} hours, or at a time you schedule. Your pincode and delivery time are confirmed at checkout.</div>
+      <div className="rounded-s bg-s-cream-deep p-4 text-sm text-s-bark">We deliver in parts of Hyderabad: as soon as {hrs(r.readyMinMinutes)}–{hrs(r.readyMaxMinutes)} hours, or at a time you schedule. Check your pincode below; your address and delivery time are confirmed at checkout.</div>
+
+      <DeliveryCheck />
 
       {/* ── Quantity + the two actions ────────────────────────────────── */}
       <div className="flex flex-col gap-3 border-t border-s-line pt-6">

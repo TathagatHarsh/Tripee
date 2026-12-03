@@ -280,3 +280,25 @@ export async function getTravelTime(
     (await getDistanceMatrix([a], b, provider))[0]?.estimatedMinutes ?? null
   );
 }
+
+/*
+ * A pincode's centre point, for the "Check delivery" box. Ola only: Photon and
+ * Nominatim index few Indian pincodes. Null when there is no Ola key or Ola has
+ * no such pincode. Throws when Ola is unreachable, so a blip is not cached.
+ * ponytail: per-instance cache; centres do not move, so a shared store only if
+ * Ola bills start to show these.
+ */
+const pincodeCache = new Map<string, Point | null>();
+export async function geocodePincode(pincode: string): Promise<Point | null> {
+  if (pincodeCache.has(pincode)) return pincodeCache.get(pincode)!;
+  if (!process.env.OLA_MAPS_API_KEY) return null;
+  const data = (await json(olaUrl("places/v1/geocode", { address: pincode }))) as {
+    geocodingResults?: { formatted_address?: string; geometry?: { location?: { lat?: number; lng?: number } } }[];
+  };
+  const hit = (data.geocodingResults ?? []).find(
+    (r) => r.formatted_address?.includes(pincode) && typeof r.geometry?.location?.lat === "number" && typeof r.geometry?.location?.lng === "number",
+  );
+  const point = hit ? { lat: hit.geometry!.location!.lat!, lng: hit.geometry!.location!.lng! } : null;
+  pincodeCache.set(pincode, point);
+  return point;
+}

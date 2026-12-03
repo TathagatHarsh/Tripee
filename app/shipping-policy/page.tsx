@@ -9,15 +9,15 @@ export const metadata: Metadata = {
   description: "Where MakeYourCakes delivers, delivery times, and looking after your cake.",
 };
 
-const UPDATED = "9 November 2026";
+const UPDATED = "3 December 2026";
 
 /** Minutes as hours for prose: 120 -> "2", 90 -> "1.5". */
 const hours = (m: number) => String(Math.round((m / 60) * 100) / 100);
 
 /**
  * Delivery and pickup. The delivery times and fee are read from the catalogue's
- * delivery rules (admin Delivery rules form), never hard-coded. Hyderabad is
- * the service area (SERVICE_AREA, lib/coverage). The pickup and tracking
+ * delivery rules (admin Delivery rules form), never hard-coded. Where we deliver
+ * is the admin's delivery locations (lib/coverage). The pickup and tracking
  * wording follows lib/orders' PICKUP_STATUS and the order page; the storage
  * advice is the docket's HANDLING block (lib/docket).
  */
@@ -30,12 +30,13 @@ export default async function ShippingPolicyPage() {
       bakery={bakery}
       eyebrow="Delivery"
       title="Delivery policy"
-      intro={<>We deliver fresh cakes across Hyderabad. We do not ship anywhere else, and collection from the bakery is not available at the moment. Last updated {UPDATED}.</>}
+      intro={<>We deliver fresh cakes to parts of Hyderabad. We do not ship anywhere else, and collection from the bakery is not available at the moment. Last updated {UPDATED}.</>}
     >
       <Section title="Where we deliver">
         <p>
-          We deliver within Hyderabad. At checkout you drop a pin on your address, and we tell you
-          straight away whether we can deliver there.
+          We deliver to areas of Hyderabad within a set distance of our kitchens. Check your pincode
+          on any cake page, and at checkout drop a pin on your address: we tell you straight away
+          whether we can deliver there.
         </p>
       </Section>
 
