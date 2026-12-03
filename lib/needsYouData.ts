@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { adminKitchen } from '@/lib/assignment';
 import { classifyNeedsYou, glance, istDayStart, type NeedsYouOrder } from '@/lib/needsYou';
 import { vendorSetupStates } from '@/lib/vendorInvite';
+import { checkoutCustomer } from '@/lib/paymentStates';
 
 const OPEN = ['draft', 'confirmed', 'in_kitchen', 'out_for_delivery'] as const;
 
@@ -57,7 +58,7 @@ export const loadNeedsYou = cache(async (now: Date = new Date()) => {
     quotes: quotes.map((q) => ({ id: q.id, title: `${q.flavour} cake · ${q.ref}`, createdAt: q.createdAt })),
     followUps: [
       ...followUps.refunds.map((r) => ({ id: `refund:${r.paymentId}`, kind: 'refund' as const, label: `Refund for payment ${r.paymentId}`, createdAt: r.createdAt })),
-      ...followUps.recoveries.map((r) => ({ id: `recovery:${r.id}`, kind: 'recovery' as const, label: `Payment check ${r.id}`, createdAt: r.createdAt })),
+      ...followUps.recoveries.map((r) => ({ id: `recovery:${r.id}`, kind: 'recovery' as const, label: `Payment check for ${checkoutCustomer(r.request).name ?? 'a customer'}`, createdAt: r.createdAt })),
     ],
   }, now);
 
