@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { requireAdmin } from '@/lib/auth';
 import { hasDatabase, NO_DATABASE_MESSAGE } from '@/lib/db';
 import { formatINR } from '@/lib/format';
+import { adminKitchen } from '@/lib/assignment';
 import { parseOnly, type NeedsYouAction } from '@/lib/needsYou';
 import { loadNeedsYou } from '@/lib/needsYouData';
 import { ActionItem, Card, EmptyState, FilterChips, Notice, PageHeader, StatList, aBtn } from '@/components/admin/ui';
@@ -52,7 +53,8 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
           { label: 'Orders today', value: String(glance.ordersToday) },
           { label: 'Baking now', value: String(glance.bakingNow) },
           { label: 'Out for delivery', value: String(glance.outForDelivery) },
-          { label: 'Bakeries live', value: glance.liveBakeries },
+          /* ADMIN_KITCHEN: no bakery takes orders, so a bakery count is noise. */
+          ...(adminKitchen() ? [] : [{ label: 'Bakeries live', value: glance.liveBakeries }]),
           { label: 'Revenue today', value: formatINR(glance.revenueTodayPaise) },
         ]} />
       </Card>

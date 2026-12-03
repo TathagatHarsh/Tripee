@@ -85,8 +85,10 @@ type OpsSelected = Prisma.OrderGetPayload<{ select: typeof OPS_SELECT }>;
 
 /** One database row, as the rules and the screens both need it. */
 /** Whether any partner bakery is live. With none, the owner bakes everything,
-    so "no bakery holds this" is normal rather than an alarm. */
+    so "no bakery holds this" is normal rather than an alarm. ADMIN_KITCHEN
+    (lib/assignment) means none, whatever bakery rows are still active. */
 export async function hasActivePartners(): Promise<boolean> {
+  if (process.env.ADMIN_KITCHEN === "true") return false;
   return (await db.vendor.count({ where: { isActive: true } })) > 0;
 }
 

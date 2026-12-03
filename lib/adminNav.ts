@@ -81,7 +81,7 @@ export const NAV: NavSection[] = [
     items: [
       /* A bakery is not an employee or a setting: deciding who bakes today's
          order is the same morning's work as reading the order book. */
-      { href: "/admin/vendors", label: "Bakeries", icon: "vendor", nested: true },
+      { href: "/admin/vendors", label: "Bakeries", icon: "vendor", nested: true, partnersOnly: true },
       { href: "/admin/inventory", label: "Cake availability", icon: "cake", nested: true, partnersOnly: true },
     ],
   },
@@ -93,7 +93,7 @@ export const NAV: NavSection[] = [
        * options: §20 is about an owner being led to think editing options
        * changes the cake a customer sees.
        */
-      { href: "/admin/cakes", label: "Cakes", icon: "cake", nested: true },
+      { href: "/admin/cakes", label: "Cakes & prices", icon: "cake", nested: true },
       { href: "/admin/custom-cakes", label: "Custom cakes gallery", icon: "cake", nested: true },
       /* The builder's parts list; held back with the builder (app/admin/catalog/layout). */
       ...(BUILDER_ENABLED
