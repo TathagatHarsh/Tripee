@@ -744,6 +744,20 @@ model DeliveryZone {
   @@index([pincodeFrom, pincodeTo])
 }
 
+/// A place the shop delivers from, and how far. Checkout takes a delivery pin
+/// only inside an active location's radius (or a live bakery's): lib/coverage.
+model DeliveryLocation {
+  id        String  @id @default(cuid())
+  name      String
+  latitude  Float
+  longitude Float
+  radiusKm  Float   @default(5)
+  isActive  Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
 /// A date on which a fulfillment method is unavailable. Date values are stored
 /// at UTC midnight and interpreted in the bakery timezone.
 model FulfillmentBlackout {

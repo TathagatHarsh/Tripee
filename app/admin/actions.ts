@@ -13,6 +13,7 @@ import { CATEGORY_META } from "@/lib/adminNav";
 import { VALUES_BY_CATEGORY } from "@/lib/catalogSnapshot";
 import { db, hasDatabase } from "@/lib/db";
 import { formatINR } from "@/lib/format";
+import { parseLatLng } from "@/lib/location";
 import { applyStatusTransition } from "@/lib/orderTransition";
 import { assignOrderToVendor } from "@/lib/vendorTransition";
 import { ADMIN_MOVES, STATUS_LABEL } from "@/lib/orders";
@@ -674,6 +675,74 @@ export async function deleteZone(form: FormData): Promise<void> {
 
   await db.deliveryZone.delete({ where: { id } }).catch(() => {});
   revalidateCatalog();
+  revalidatePath("/admin/delivery");
+}
+
+const LocationEdit = z.object({
+  name: z.string().trim().min(1, "A location needs a name.").max(60),
+  point: z
+    .string()
+    .transform((s) => parseLatLng(s))
+    .refine((p) => p !== null, "Paste coordinates like 17.53, 78.48 or a Google Maps link that has them."),
+  radiusKm: z
+    .string()
+    .trim()
+    .refine((s) => /^\d+(\.\d+)?$/.test(s), "The radius is a number of kilometres.")
+    .transform(Number)
+    .refine((km) => km > 0 && km <= 50, "Keep the radius between 0 and 50 km."),
+});
+
+function readLocation(
+  form: FormData,
+): { error: string } | { data: { name: string; latitude: number; longitude: number; radiusKm: number } } {
+  const parsed = LocationEdit.safeParse({
+    name: form.get("name"),
+    point: form.get("point") ?? "",
+    radiusKm: form.get("radiusKm") ?? "",
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "That didn't save." };
+  const { name, point, radiusKm } = parsed.data;
+  return { data: { name, latitude: point!.lat, longitude: point!.lng, radiusKm } };
+}
+
+export async function saveLocation(
+  _prev: ActionResult | undefined,
+  form: FormData,
+): Promise<ActionResult> {
+  await requireAdmin();
+  if (!hasDatabase()) return NO_DB;
+  const id = String(form.get("id") ?? "");
+  const read = readLocation(form);
+  if ("error" in read) return { ok: false, message: read.error };
+  const isActive = form.get("isActive") === "on";
+  const saved = await db.deliveryLocation
+    .update({ where: { id }, data: { ...read.data, isActive } })
+    .catch(() => null);
+  if (!saved) return { ok: false, message: "That location no longer exists. Reload the page." };
+  revalidatePath("/admin/delivery");
+  return { ok: true, message: `${saved.name} saved.` };
+}
+
+export async function addLocation(
+  _prev: ActionResult | undefined,
+  form: FormData,
+): Promise<ActionResult> {
+  await requireAdmin();
+  if (!hasDatabase()) return NO_DB;
+  const read = readLocation(form);
+  if ("error" in read) return { ok: false, message: read.error };
+  await db.deliveryLocation.create({ data: read.data });
+  revalidatePath("/admin/delivery");
+  return { ok: true, message: `${read.data.name} added.` };
+}
+
+/** Nothing else points at a location, so deleting one loses no history. */
+export async function deleteLocation(form: FormData): Promise<void> {
+  await requireAdmin();
+  if (!hasDatabase()) return;
+  const id = String(form.get("id") ?? "");
+  if (!id) return;
+  await db.deliveryLocation.delete({ where: { id } }).catch(() => {});
   revalidatePath("/admin/delivery");
 }
 
