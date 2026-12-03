@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coversPoint, locationsCover, serviceAreaCovers, type CoverageLocation, type CoverageVendor } from '@/lib/coverage';
+import { coversPoint, locationsCover, pincodeVerdict, serviceAreaCovers, type CoverageLocation, type CoverageVendor } from '@/lib/coverage';
 import { parseLatLng } from '@/lib/location';
 import { haversine } from '@/lib/assignmentRules';
 
@@ -54,4 +54,16 @@ describe('reading coordinates an admin pastes', () => {
     expect(parseLatLng('https://www.google.com/maps/@17.5118213,78.5108935,17z')).toEqual({ lat: 17.5118213, lng: 78.5108935 }));
   it('refuses a short share link with no coordinates', () => expect(parseLatLng('https://share.google/mQF0cY30mOKBC6qXX')).toBeNull());
   it('refuses coordinates off the globe', () => expect(parseLatLng('97.5, 78.4')).toBeNull());
+});
+
+describe('what the pincode checker says about a pincode\'s centre', () => {
+  const kitchen: CoverageLocation = { latitude: 17.535976, longitude: 78.481781, radiusKm: 5, isActive: true };
+  const sixKmAway = { lat: 17.482, lng: 78.481781 };
+  const tenKmAway = { lat: 17.446, lng: 78.481781 };
+
+  it('says yes when the centre itself is covered', () => expect(pincodeVerdict(true, [kitchen], sixKmAway)).toBe('yes'));
+  it('says partly when the centre is just past a radius', () => expect(pincodeVerdict(false, [kitchen], sixKmAway)).toBe('partly'));
+  it('says no when the centre is well outside every radius', () => expect(pincodeVerdict(false, [kitchen], tenKmAway)).toBe('no'));
+  it('ignores a paused location for partly', () =>
+    expect(pincodeVerdict(false, [{ ...kitchen, isActive: false }], sixKmAway)).toBe('no'));
 });

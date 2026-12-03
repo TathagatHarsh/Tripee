@@ -659,7 +659,7 @@ function Checkout({ catalog, cakes, closedDays, payments, phone, builder, design
             <div className="mb-6">
               <h2 className="text-2xl">Delivery address</h2>
               <p className="mt-2 text-sm text-s-bark">
-                {PICKUP_OPEN ? "To your doorstep, or ready for you at the bakery." : "Delivered to your doorstep across Hyderabad."}
+                {PICKUP_OPEN ? "To your doorstep, or ready for you at the bakery." : "Delivered to your doorstep."}
               </p>
             </div>
             {PICKUP_OPEN && <fieldset className="mb-5 grid grid-cols-2 gap-3">

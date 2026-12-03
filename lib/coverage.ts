@@ -42,6 +42,27 @@ export function locationsCover(locations: CoverageLocation[], point: Point): boo
   );
 }
 
+export type PincodeVerdict = "yes" | "partly" | "no";
+
+/**
+ * How far past a radius a pincode's centre may sit and still be "partly"
+ * delivered: a pincode spans a few km, so its edge can reach into a circle.
+ */
+export const PARTLY_KM = 2;
+
+/**
+ * The pincode checker's answer from the pincode's centre point. A guide only:
+ * checkout still checks the customer's exact pin with isCovered.
+ */
+export function pincodeVerdict(centreCovered: boolean, locations: CoverageLocation[], centre: Point): PincodeVerdict {
+  if (centreCovered) return "yes";
+  return locations.some(
+    (l) => l.isActive && haversine({ lat: l.latitude, lng: l.longitude }, centre) <= l.radiusKm + PARTLY_KM,
+  )
+    ? "partly"
+    : "no";
+}
+
 /**
  * `SERVICE_AREA=hyderabad` treats every pin in the city as deliverable,
  * whatever bakeries are mapped: for demos and launch, before bakery locations
