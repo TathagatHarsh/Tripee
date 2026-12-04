@@ -32,7 +32,7 @@ describe("the admin sidebar", () => {
         ["Cake availability", "/admin/inventory"],
       ],
       [
-        ["Cakes", "/admin/cakes"],
+        ["Cakes & prices", "/admin/cakes"],
         ["Custom cakes gallery", "/admin/custom-cakes"],
         // "Options & prices" is held back with the 3D builder (NEXT_PUBLIC_BUILDER_ENABLED).
       ],

@@ -257,7 +257,8 @@ function Sidebar({
       </div>
 
       <div className="flex flex-1 flex-col gap-5 px-2.5 py-4">
-        {NAV.map((section) => (
+        {/* A section whose items are all partner-only (Bakeries) goes with them. */}
+        {NAV.filter((section) => section.items.some((item) => partners || !item.partnersOnly)).map((section) => (
           <div key={section.label}>
             <p className="px-2.5 pb-1.5 font-a-sans text-a-micro font-semibold uppercase tracking-[0.11em] text-a-nav-muted">
               {section.label}

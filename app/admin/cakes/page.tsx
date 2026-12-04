@@ -101,7 +101,7 @@ export default async function CakesPage({
     <div className="flex flex-col gap-5">
       <PageHeader
         title="The cake collection."
-        blurb="Your storefront starts here. Manage photographs, recipes, variants and availability."
+        blurb="Turn a cake on or off for customers, and set its sizes and prices. Photos and recipes live here too."
       >
         <Link href="/admin/cakes/new" className={aBtn("primary", "md")}>
           <Icon name="plus" size={15} />
