@@ -74,6 +74,7 @@ export const NAV: NavSection[] = [
       { href: "/admin/orders/today", label: "Deliveries today", icon: "delivery" },
       { href: "/admin/custom-requests", label: "Custom requests", icon: "cake", nested: true },
       { href: "/admin/payments", label: "Payments", icon: "pricing", nested: true },
+      { href: "/admin/coupons", label: "Coupons", icon: "pricing", nested: true },
     ],
   },
   {

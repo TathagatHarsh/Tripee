@@ -21,7 +21,7 @@ export const INVOICE_ORDER_SELECT = {
   ref: true, invoiceNo: true, invoicedAt: true,
   customerName: true, customerPhone: true, fulfillmentMethod: true,
   addressLine1: true, addressLine2: true, landmark: true, city: true, state: true, pincode: true,
-  totalPaise: true, productSubtotalPaise: true, deliveryFeePaise: true,
+  totalPaise: true, productSubtotalPaise: true, deliveryFeePaise: true, discountPaise: true,
   priceBreakdown: true, razorpayPaymentId: true, cakeName: true,
   cakes: { orderBy: { position: "asc" }, select: { cakeName: true, variantLabel: true, priceBreakdown: true } },
 } satisfies Prisma.OrderSelect;
@@ -31,7 +31,7 @@ export interface InvoiceOrder {
   customerName: string | null; customerPhone: string | null; fulfillmentMethod: "delivery" | "pickup";
   addressLine1: string | null; addressLine2: string | null; landmark: string | null;
   city: string | null; state: string | null; pincode: string | null;
-  totalPaise: number; productSubtotalPaise: number; deliveryFeePaise: number;
+  totalPaise: number; productSubtotalPaise: number; deliveryFeePaise: number; discountPaise?: number;
   priceBreakdown: unknown; razorpayPaymentId: string | null; cakeName: string | null;
   cakes: { cakeName: string | null; variantLabel: string | null; priceBreakdown: unknown }[];
 }
@@ -87,8 +87,10 @@ export function buildInvoice(order: InvoiceOrder, bakery: { address: string; fss
   let taxables: number[];
   if (!inclusive) {
     // Cake lines take their own subtotals; the last cake absorbs any drift from the order's.
-    const cakes = items.map((i) => i[2]);
+    let cakes = items.map((i) => i[2]);
     cakes[cakes.length - 1] += order.productSubtotalPaise - cakes.reduce((a, b) => a + b, 0);
+    // A coupon lowers the taxable value of the cakes, spread across them by price.
+    if (order.discountPaise) cakes = apportion(order.productSubtotalPaise - order.discountPaise, cakes);
     taxables = order.deliveryFeePaise > 0 ? [...cakes, order.deliveryFeePaise] : cakes;
   } else {
     // GST-inclusive (custom quote): back the tax out, split cake/delivery in proportion.

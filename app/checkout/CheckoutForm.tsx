@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { LocationSheet } from "@/components/shop/LocationSheet";
 import { CakePhoto } from "@/components/shop/CakePhoto";
@@ -59,6 +59,8 @@ type Quote = {
   deliveryFeePaise: number;
   gstPaise: number;
   totalPaise: number;
+  discountPaise: number;
+  couponCode: string | null;
 };
 const QuoteSchema = z.object({
   each: z.array(z.number().int().nonnegative()),
@@ -66,6 +68,8 @@ const QuoteSchema = z.object({
   deliveryFeePaise: z.number().int().nonnegative(),
   gstPaise: z.number().int().nonnegative(),
   totalPaise: z.number().int().nonnegative(),
+  discountPaise: z.number().int().nonnegative().default(0),
+  couponCode: z.string().nullable().default(null),
 });
 function readDraft(): Draft {
   try {
@@ -185,6 +189,10 @@ function Checkout({ catalog, cakes, closedDays, payments, phone, builder, design
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  /** The code being priced. Set by Apply, cleared by Remove or when the server refuses it. */
+  const [coupon, setCoupon] = useState("");
+  const [couponInput, setCouponInput] = useState("");
+  const [couponError, setCouponError] = useState("");
   const [answer, setAnswer] = useState<{
     signature: string;
     quote?: Quote;
@@ -278,6 +286,7 @@ function Checkout({ catalog, cakes, closedDays, payments, phone, builder, design
   // Contact and address typing never trigger price requests. Only price-affecting choices do.
   const quoteSignature = JSON.stringify({
     items,
+    couponCode: coupon || undefined,
     fulfillment: {
       method: draft.method,
       slot: delivery,
@@ -304,6 +313,12 @@ function Checkout({ catalog, cakes, closedDays, payments, phone, builder, design
           signal: controller.signal,
         });
         const data = await response.json();
+        if (data.code === "coupon_invalid") {
+          // Drop the coupon and price the basket without it.
+          setCouponError(data.error ?? "That coupon can't be used.");
+          setCoupon("");
+          return;
+        }
         if (!response.ok) {
           setAnswer({
             signature: quoteSignature,
@@ -415,6 +430,7 @@ function Checkout({ catalog, cakes, closedDays, payments, phone, builder, design
     return {
       designSlug,
       quotedOrderTotalPaise: quote?.totalPaise,
+      couponCode: coupon || undefined,
       customerName: draft.name,
       customerPhone: draft.phone,
       fulfillment,
@@ -1175,6 +1191,50 @@ function Checkout({ catalog, cakes, closedDays, payments, phone, builder, design
             </li>
           ))}
         </ul>
+        <div className="mt-6">
+          {coupon ? (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-s-line px-3 py-2 text-sm">
+              <span>
+                <span className="font-semibold">{coupon}</span>
+                {quote?.couponCode === coupon ? " applied" : " checking…"}
+              </span>
+              <button
+                type="button"
+                onClick={() => { setCoupon(""); setCouponInput(""); setCouponError(""); }}
+                className="text-s-bark underline"
+              >
+                Remove
+              </button>
+            </div>
+          ) : (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const code = couponInput.trim().toUpperCase();
+                if (!code) return;
+                setCouponError("");
+                setCoupon(code);
+              }}
+              className="flex gap-2"
+            >
+              <label htmlFor="coupon-code" className="sr-only">Coupon code</label>
+              <input
+                id="coupon-code"
+                value={couponInput}
+                onChange={(e) => setCouponInput(e.target.value)}
+                placeholder="Coupon code"
+                autoCapitalize="characters"
+                autoComplete="off"
+                maxLength={20}
+                className="min-w-0 flex-1 rounded-xl border border-s-line-strong bg-transparent px-3 py-2 text-sm uppercase"
+              />
+              <button type="submit" className="rounded-xl border border-s-line-strong px-4 py-2 text-sm font-semibold">
+                Apply
+              </button>
+            </form>
+          )}
+          {couponError && <p role="alert" className="mt-2 text-xs text-s-stop">{couponError}</p>}
+        </div>
         <dl className="mt-6 flex flex-col gap-3 text-sm">
           {[
             ["Cakes", quote?.productSubtotalPaise],
@@ -1186,8 +1246,15 @@ function Checkout({ catalog, cakes, closedDays, payments, phone, builder, design
               `GST (${Math.round(catalog.settings.gstRate * 100)}%)`,
               quote?.gstPaise,
             ],
-          ].map(([label, value]) => (
-            <div key={String(label)} className="flex justify-between gap-4">
+          ].map(([label, value], row) => (
+            <Fragment key={String(label)}>
+            {row === 1 && quote && quote.discountPaise > 0 && (
+              <div className="flex justify-between gap-4 text-s-done">
+                <dt>Coupon {quote.couponCode}</dt>
+                <dd className="tabular-nums">−{formatINR(quote.discountPaise)}</dd>
+              </div>
+            )}
+            <div className="flex justify-between gap-4">
               <dt className="text-s-bark">{label}</dt>
               <dd className="tabular-nums">
                 {typeof value === "number"
@@ -1197,6 +1264,7 @@ function Checkout({ catalog, cakes, closedDays, payments, phone, builder, design
                   : "—"}
               </dd>
             </div>
+            </Fragment>
           ))}
           <div className="mt-2 flex items-baseline justify-between gap-4 border-t border-s-line pt-5">
             <dt className="font-semibold">{payments.enabled ? "To pay" : "Total"}</dt>

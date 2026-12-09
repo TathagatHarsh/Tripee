@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { couponDiscount, type CouponTerms, normalizeCode } from "@/lib/coupons";
 import type { CatalogCategory } from "@prisma/client";
 import {
   CakeChoices,
@@ -235,6 +236,7 @@ export const FulfillmentInput = z
 export const QuoteRequest = z
   .object({
     items: z.array(CheckoutItem).min(1),
+    couponCode: z.string().trim().max(32).optional(),
     fulfillment: z
       .object({
         method: z.enum(["delivery", "pickup"]),
@@ -275,6 +277,7 @@ export const CheckoutRequest = z
     customerName: z.string(),
     customerPhone: z.string(),
     quotedOrderTotalPaise: z.number().int().nonnegative().optional(),
+    couponCode: z.string().trim().max(32).optional(),
     fulfillment: FulfillmentInput,
     /**
      * One checkout attempt, named by the browser that is attempting it.
@@ -494,7 +497,8 @@ export interface CheckoutProblem {
     | "cake_unavailable"
     | "delivery_unavailable"
     | "price_changed"
-    | "below_minimum";
+    | "below_minimum"
+    | "coupon_invalid";
   status: 409 | 422;
   /** Plain language. No enum values, no field paths, no exception text. */
   message: string;
@@ -516,6 +520,9 @@ export type BasketReview =
       gstPaise: number;
       productSubtotalPaise: number;
       deliveryFeePaise: number;
+      /** Taken off the cakes before GST by `coupon`. 0 without one. */
+      discountPaise: number;
+      couponCode: string | null;
     }
   | { ok: false; problem: CheckoutProblem };
 
@@ -568,7 +575,7 @@ export function reviewBasket(
    * so a delivery slot withdrawn since (the retired legacy slots) no longer
    * refuses it. Every other withdrawn option still does.
    */
-  { paid = false }: { paid?: boolean } = {},
+  { paid = false, coupon = null }: { paid?: boolean; coupon?: CouponTerms | null } = {},
 ): BasketReview {
   const quotes: ItemQuote[] = [];
 
@@ -858,7 +865,18 @@ export function reviewBasket(
   const deliveryFeePaise = slotValue
     ? (catalog.price.deliveryFee[slotValue] ?? 0)
     : 0;
-  const subtotalPaise = productSubtotalPaise + deliveryFeePaise;
+  if (coupon && !paid && productSubtotalPaise < coupon.minOrderPaise) {
+    return {
+      ok: false,
+      problem: {
+        code: "coupon_invalid",
+        status: 422,
+        message: `${coupon.code} needs at least ₹${Math.round(coupon.minOrderPaise / 100)} of cakes.`,
+      },
+    };
+  }
+  const discountPaise = coupon ? couponDiscount(coupon, productSubtotalPaise) : 0;
+  const subtotalPaise = productSubtotalPaise + deliveryFeePaise - discountPaise;
   const gstPaise = Math.round(subtotalPaise * catalog.settings.gstRate);
   const totalPaise = subtotalPaise + gstPaise;
 
@@ -877,7 +895,8 @@ export function reviewBasket(
    * table layout wearing the clothes of a rule about the kitchen.
    */
   const minimum = catalog.settings.minOrderPaise;
-  if (minimum > 0 && subtotalPaise < minimum) {
+  // Before the coupon, so a discount never turns a valid basket away.
+  if (minimum > 0 && subtotalPaise + discountPaise < minimum) {
     return {
       ok: false,
       problem: {
@@ -898,6 +917,8 @@ export function reviewBasket(
     gstPaise,
     productSubtotalPaise,
     deliveryFeePaise,
+    discountPaise,
+    couponCode: coupon?.code ?? null,
   };
 }
 
@@ -958,7 +979,7 @@ export function checkoutIntent(
   body: Pick<
     CheckoutRequest,
     "items" | "customerName" | "customerPhone" | "fulfillment"
-  > & { designSlug?: string },
+  > & { designSlug?: string; couponCode?: string },
 ) {
   const { requestedWindow, ...rest } = body.fulfillment;
   const fulfillment =
@@ -972,5 +993,8 @@ export function checkoutIntent(
     customerPhone: normalizePhone(body.customerPhone),
     fulfillment,
     designSlug: body.designSlug ?? null,
+    // A different coupon is a different price, so a different checkout attempt.
+    // Only present when used, so attempts without one hash as they always did.
+    ...(body.couponCode?.trim() ? { couponCode: normalizeCode(body.couponCode) } : {}),
   };
 }

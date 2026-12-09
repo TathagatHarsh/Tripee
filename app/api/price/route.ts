@@ -24,6 +24,7 @@ import { priceCake, priceProduct } from "@/lib/pricing";
 import { validateCake } from "@/lib/rules";
 import { QuoteRequest, reviewBasket } from "@/lib/checkout";
 import { db, hasDatabase } from "@/lib/db";
+import { couponProblem, lookupCoupon } from "@/lib/couponData";
 import { scheduleVerdict, requestedDayRange } from "@/lib/scheduling";
 import { cakeKindOf, checkChoice, choiceFromFulfillment } from "@/lib/deliveryRules";
 
@@ -125,7 +126,9 @@ export async function POST(req: Request) {
         .map((item) => item.cakeSlug)
         .filter((slug): slug is string => Boolean(slug)),
     );
-    const review = reviewBasket(items, catalog, cakes);
+    const found = hasDatabase() ? await lookupCoupon(parsed.data.couponCode) : { ok: true as const, coupon: null };
+    if (!found.ok) return couponProblem(found.message);
+    const review = reviewBasket(items, catalog, cakes, { coupon: found.coupon });
     if (!review.ok) {
       const { status, ...problem } = review.problem;
       return Response.json({ error: problem.message, ...problem }, { status });
@@ -183,6 +186,8 @@ export async function POST(req: Request) {
         subtotalPaise: review.subtotalPaise,
         gstPaise: review.gstPaise,
         totalPaise: review.totalPaise,
+        discountPaise: review.discountPaise,
+        couponCode: review.couponCode,
       },
     });
   }

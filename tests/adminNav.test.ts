@@ -26,6 +26,7 @@ describe("the admin sidebar", () => {
         ["Deliveries today", "/admin/orders/today"],
         ["Custom requests", "/admin/custom-requests"],
         ["Payments", "/admin/payments"],
+        ["Coupons", "/admin/coupons"],
       ],
       [
         ["Bakeries", "/admin/vendors"],
@@ -50,6 +51,7 @@ describe("the admin sidebar", () => {
       "/admin", "/admin/orders", "/admin/orders/today", "/admin/custom-requests",
       "/admin/payments", "/admin/vendors", "/admin/inventory", "/admin/cakes", "/admin/custom-cakes",
       "/admin/catalog", "/admin/settings", "/admin/delivery", "/admin/staff",
+      "/admin/coupons", // added 2026-12-09
     ];
     for (const href of HREFS) expect(before, href).toContain(href);
   });

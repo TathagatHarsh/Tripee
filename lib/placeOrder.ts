@@ -36,6 +36,7 @@ class PayloadMismatch extends Error {}
 class PaymentMismatch extends Error {}
 class CapacityUnavailable extends Error {}
 class ReferenceUnavailable extends Error {}
+class CouponUsedUp extends Error {}
 
 /** `paid`: the customer has paid, so the refund message leads and this only adds the next step. */
 function serverError(traceId: string, paid: boolean) {
@@ -135,6 +136,12 @@ export async function placeCheckout(
           code: "capacity_unavailable",
           field: "requestedDate",
         },
+        { status: 409 },
+      );
+    }
+    if (error instanceof CouponUsedUp) {
+      return Response.json(
+        { error: "That coupon has just been fully used. Remove it to continue.", code: "coupon_invalid", field: "couponCode" },
         { status: 409 },
       );
     }
@@ -316,6 +323,18 @@ async function createOrder(
           amountPaise: line.amount,
         })),
       );
+      const { couponCode, discountPaise } = input.review;
+      if (couponCode) {
+        // Counted inside the order's transaction; the limit is re-checked here because
+        // two customers can pass the earlier check together. A paid order is always
+        // honoured — the customer already paid the discounted total.
+        const used = await tx.$executeRaw`UPDATE "Coupon" SET "usedCount" = "usedCount" + 1, "updatedAt" = NOW()
+          WHERE "code" = ${couponCode} AND (${Boolean(input.payment)} OR "usageLimit" IS NULL OR "usedCount" < "usageLimit")`;
+        if (used === 0) throw new CouponUsedUp();
+      }
+      if (discountPaise > 0) {
+        aggregateLines.push({ label: `Coupon ${couponCode}`, kind: "discount", amountPaise: -discountPaise });
+      }
       if (input.review.deliveryFeePaise > 0) {
         aggregateLines.push({
           label: `${input.quotes[0].slot.name} delivery`,
@@ -348,6 +367,8 @@ async function createOrder(
           totalPaise: input.review.totalPaise,
           productSubtotalPaise: input.review.productSubtotalPaise,
           deliveryFeePaise: input.review.deliveryFeePaise,
+          discountPaise: input.review.discountPaise,
+          couponCode: input.review.couponCode,
           payablePaise: input.review.totalPaise,
           status: input.fulfillment.method === "delivery" ? "confirmed" : "draft",
           confirmedAt: input.fulfillment.method === "delivery" ? new Date() : null,

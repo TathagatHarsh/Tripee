@@ -35,6 +35,14 @@ it("formats rupees with Indian grouping", () => {
 });
 
 describe("buildInvoice", () => {
+  it("a coupon lowers the cakes' taxable value, not delivery", () => {
+    // ₹799 cake, ₹100 coupon, ₹150 delivery, 5%: taxable 699 + 150, GST 42.45.
+    const d = buildInvoice(order({ discountPaise: 10000, totalPaise: 89145 }), bakery, 0.05);
+    expect(d.lines.map((l) => l.taxablePaise)).toEqual([69900, 15000]);
+    expect(d).toMatchObject({ taxablePaise: 84900, totalPaise: 89145 });
+    expect(d.cgstPaise + d.sgstPaise).toBe(4245);
+  });
+
   it("single cake + delivery at 5%", () => {
     const d = buildInvoice(order(), bakery, 0.05);
     expect(d.lines).toEqual([

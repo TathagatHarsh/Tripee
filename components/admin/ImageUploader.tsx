@@ -311,7 +311,16 @@ export function ImageUploader({
     const zoomable = !(fracW >= 1 && fracH >= 1);
 
     return (
-      <form ref={uploadForm} action={upload} className="flex flex-col gap-3">
+      <form
+        ref={uploadForm}
+        /* The file input lives in the other branch and is unmounted here, so the
+           chosen file is attached explicitly or the server never receives it. */
+        action={(fd) => {
+          if (file) fd.set("photo", file);
+          upload(fd);
+        }}
+        className="flex flex-col gap-3"
+      >
         <input type="hidden" name="id" value={id} />
         <input type="hidden" name="crop" value={JSON.stringify(crop)} />
 
