@@ -1,4 +1,5 @@
 import { isCovered } from "@/lib/coverage";
+import { couponProblem, lookupCoupon } from "@/lib/couponData";
 import type { Receipt } from "@/lib/orderReceipt";
 import type { Prisma } from "@prisma/client";
 import { cakesBySlug } from "@/lib/cakeData";
@@ -38,6 +39,8 @@ export const CREATED = {
   totalPaise: true,
   productSubtotalPaise: true,
   deliveryFeePaise: true,
+  discountPaise: true,
+  couponCode: true,
   customerName: true,
   customerPhone: true,
   deliverySlot: true,
@@ -75,7 +78,7 @@ export function asJson(value: unknown): Prisma.InputJsonValue {
 }
 
 export function responseFor(order: CreatedOrder) {
-  const subtotal = order.productSubtotalPaise + order.deliveryFeePaise;
+  const subtotal = order.productSubtotalPaise + order.deliveryFeePaise - order.discountPaise;
   const items: { name: string; variant: string; qty: number }[] = [];
   for (const cake of order.cakes) {
     const name = cake.cakeName ?? "Cake";
@@ -108,6 +111,8 @@ export function responseFor(order: CreatedOrder) {
     gstPaise: order.totalPaise - subtotal,
     productSubtotalPaise: order.productSubtotalPaise,
     deliveryFeePaise: order.deliveryFeePaise,
+    discountPaise: order.discountPaise,
+    couponCode: order.couponCode,
   };
 }
 
@@ -315,7 +320,9 @@ export async function validateCheckout(
       .map((item) => item.cakeSlug)
       .filter((slug): slug is string => Boolean(slug)),
   );
-  const review = reviewBasket(items, catalog, cakes, { paid });
+  const found = await lookupCoupon(body.couponCode, { paid });
+  if (!found.ok) return problem(couponProblem(found.message));
+  const review = reviewBasket(items, catalog, cakes, { paid, coupon: found.coupon });
   if (!review.ok) {
     const { status, ...rest } = review.problem;
     return problem(

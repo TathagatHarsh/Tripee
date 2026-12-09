@@ -256,6 +256,12 @@ model Order {
   invoiceNo  String?   @unique
   invoicedAt DateTime?
 
+  /// The coupon the customer applied, as typed (uppercased), and what it took
+  /// off the cakes before GST. `productSubtotalPaise` stays the undiscounted
+  /// cake total; the GST in `totalPaise` is on (cakes - discount + delivery).
+  couponCode    String?
+  discountPaise Int     @default(0)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -1412,4 +1418,26 @@ model HiddenCustomCake {
 model InvoiceCounter {
   fy   String @id
   last Int
+}
+
+/// A discount code the admin made at /admin/coupons, applied at checkout.
+/// Takes money off the cakes only (never delivery), before GST.
+model Coupon {
+  id               String    @id @default(cuid())
+  /// Uppercase. What the customer types.
+  code             String    @unique
+  /// "percent" (value 1-100) or "flat" (value in paise).
+  kind             String
+  value            Int
+  /// Cake subtotal the basket must reach, in paise. 0 = no minimum.
+  minOrderPaise    Int       @default(0)
+  /// Cap on a percent discount, in paise. Null = no cap.
+  maxDiscountPaise Int?
+  /// Orders it may be used on in total. Null = unlimited.
+  usageLimit       Int?
+  usedCount        Int       @default(0)
+  expiresAt        DateTime?
+  isActive         Boolean   @default(true)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 }
