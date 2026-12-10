@@ -706,8 +706,66 @@ export const SIGNATURE_DESIGNS: Preset[] = [
   },
 ];
 
+/**
+ * Cakes the bakery photographed rather than ones we rendered. Their
+ * `/presets/<slug>.webp` is a studio photo (see PHOTOGRAPHED in
+ * lib/cakePhotoUrl), so the config is the docket and price, not the picture.
+ * Last in the array so seeding them never shifts an existing sortOrder.
+ */
+export const PHOTOGRAPHED_CAKES: Preset[] = [
+  {
+    slug: "chocolate-hazelnut",
+    name: "Chocolate Hazelnut",
+    blurb: "Hazelnut praline between the layers, whole hazelnuts on the rosettes.",
+    config: {
+      version: 1,
+      shape: "round", size: "1kg", tiers: 1, layers: 3,
+      sponge: "belgian-chocolate", filling: "hazelnut-praline",
+      frosting: "dark-ganache", coverage: "full", finish: "combed",
+      frostingColor: "#3B2318", hasDrip: false,
+      toppings: [
+        { kind: "truffle", placement: "top-ring", density: 3 },
+        { kind: "chocolate-shard", placement: "crown", density: 2 },
+      ],
+      eggless: true, sugarFree: false, delivery: "asap",
+    },
+  },
+  {
+    slug: "chocolate-overloaded",
+    name: "Chocolate Overloaded",
+    blurb: "Dark drip over combed cream, then Oreos, chocolate bars and wafer rolls.",
+    config: {
+      version: 1,
+      shape: "round", size: "1.5kg", tiers: 1, layers: 4,
+      sponge: "belgian-chocolate", filling: "chocolate-mousse",
+      frosting: "american-buttercream", coverage: "full", finish: "combed",
+      frostingColor: "#F2EEE8", hasDrip: true, dripColor: "#2A1810",
+      toppings: [
+        { kind: "oreo", placement: "crown", density: 3 },
+        { kind: "chocolate-shard", placement: "crown", density: 3 },
+        { kind: "chocolate-curl", placement: "base-border", density: 3 },
+      ],
+      eggless: true, sugarFree: false, delivery: "asap",
+    },
+  },
+  {
+    slug: "red-rose-anniversary",
+    name: "Red Rose Anniversary",
+    blurb: "Two tiers: pearls on ivory up top, red petals all the way round the base.",
+    config: {
+      version: 1,
+      shape: "round", size: "2kg", tiers: 2, layers: 3,
+      sponge: "vanilla", filling: "vanilla-custard",
+      frosting: "american-buttercream", coverage: "full", finish: "ruffle",
+      frostingColor: "#F7F2EA", hasDrip: false,
+      toppings: [{ kind: "edible-flower", placement: "crown", density: 3 }],
+      eggless: true, sugarFree: false, delivery: "asap",
+    },
+  },
+];
+
 /** The catalogue, flavours first: they are what a customer arrives asking for. */
-export const PRESETS: Preset[] = [...PREMIUM_FLAVOURS, ...SIGNATURE_DESIGNS];
+export const PRESETS: Preset[] = [...PREMIUM_FLAVOURS, ...SIGNATURE_DESIGNS, ...PHOTOGRAPHED_CAKES];
 
 export function presetBySlug(slug: string): Preset | undefined {
   return PRESETS.find(p => p.slug === slug);

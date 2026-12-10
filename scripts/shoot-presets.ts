@@ -23,6 +23,7 @@ import { mkdirSync, writeFileSync, statSync, readdirSync } from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import { PRESETS } from "../lib/presets";
+import { PHOTOGRAPHED } from "../lib/cakePhotoUrl";
 
 const BASE = process.env.SHOOT_URL ?? "http://localhost:3000";
 const OUT = path.resolve("public/presets");
@@ -133,7 +134,8 @@ async function main() {
     ? process.argv[process.argv.indexOf("--only") + 1].split(",").map(s => s.trim())
     : null;
 
-  const presets = only ? PRESETS.filter(p => only.includes(p.slug)) : PRESETS;
+  // Studio photos, not renders: never overwrite them.
+  const presets = (only ? PRESETS.filter(p => only.includes(p.slug)) : PRESETS).filter(p => !PHOTOGRAPHED.has(p.slug));
   if (only) {
     const missing = only.filter(slug => !PRESETS.some(p => p.slug === slug));
     if (missing.length) throw new Error(`no preset with slug: ${missing.join(", ")}`);

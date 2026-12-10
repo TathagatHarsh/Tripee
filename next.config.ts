@@ -114,6 +114,7 @@ const nextConfig: NextConfig = {
     localPatterns: [
       { pathname: "/**", search: "" },
       { pathname: "/presets/**", search: "?v=filling-1" },
+      { pathname: "/presets/**", search: "?v=photo-1" },
     ],
     remotePatterns: [
       {
