@@ -7,6 +7,7 @@ import type { ActionResult } from "@/app/admin/actions";
 import {
   ACCEPTED_EXTENSIONS, ACCEPTED_TYPES, IMAGE_ASPECT, MAX_UPLOAD_BYTES,
 } from "@/lib/imageSpec";
+import { shrinkPhoto } from "@/lib/shrinkPhoto";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useToast } from "./Toast";
 import { aBtn, Notice } from "./ui";
@@ -215,14 +216,17 @@ export function ImageUploader({
    * and, unlike this, checks the *decoded* format rather than the browser's
    * claim about it.
    */
-  const accept = useCallback((chosen: File | undefined | null) => {
-    if (!chosen) return;
+  const accept = useCallback(async (picked: File | undefined | null) => {
+    if (!picked) return;
     clear();
 
-    if (!(ACCEPTED_TYPES as readonly string[]).includes(chosen.type)) {
+    if (!(ACCEPTED_TYPES as readonly string[]).includes(picked.type)) {
       setLocalError("That file isn't a JPG, PNG or WEBP. Choose a photo.");
       return;
     }
+    /* Phone photos are usually over the limit; shrink them here rather than
+       refuse them. An undecodable file falls through to the size check. */
+    const chosen = await shrinkPhoto(picked, MAX_UPLOAD_BYTES).catch(() => picked);
     if (chosen.size > MAX_UPLOAD_BYTES) {
       setLocalError(
         `That photo is ${(chosen.size / 1024 / 1024).toFixed(1)}MB. `
