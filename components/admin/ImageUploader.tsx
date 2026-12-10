@@ -190,7 +190,11 @@ export function ImageUploader({
    * with one piece of cleanup instead of three. Writes no state.
    */
   useEffect(() => {
-    if (preview) return;
+    // A photo was just picked: bring the crop and its Save button on screen.
+    if (preview) {
+      uploadForm.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      return;
+    }
     if (urlRef.current) {
       URL.revokeObjectURL(urlRef.current);
       urlRef.current = null;
@@ -332,7 +336,9 @@ export function ImageUploader({
           ref={frameRef}
           onPointerDown={onPointerDown}
           className={[
-            "relative overflow-hidden rounded-a border border-a-line-strong bg-a-nav",
+            /* Width-capped: full-width 4:3 on a laptop is ~900px tall and pushes
+               "Save photo" below the fold, where owners never find it. */
+            "relative w-full max-w-lg overflow-hidden rounded-a border border-a-line-strong bg-a-nav",
             zoomable ? "cursor-grab active:cursor-grabbing" : "",
           ].join(" ")}
           style={{ aspectRatio: String(IMAGE_ASPECT) }}
