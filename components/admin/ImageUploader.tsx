@@ -106,6 +106,7 @@ export function ImageUploader({
 
   const inputRef = useRef<HTMLInputElement>(null);
   const uploadForm = useRef<HTMLFormElement>(null);
+  const saveBtn = useRef<HTMLButtonElement>(null);
   const removeForm = useRef<HTMLFormElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   /*
@@ -190,11 +191,7 @@ export function ImageUploader({
    * with one piece of cleanup instead of three. Writes no state.
    */
   useEffect(() => {
-    // A photo was just picked: bring the crop and its Save button on screen.
-    if (preview) {
-      uploadForm.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      return;
-    }
+    if (preview) return;
     if (urlRef.current) {
       URL.revokeObjectURL(urlRef.current);
       urlRef.current = null;
@@ -338,7 +335,7 @@ export function ImageUploader({
           className={[
             /* Width-capped: full-width 4:3 on a laptop is ~900px tall and pushes
                "Save photo" below the fold, where owners never find it. */
-            "relative w-full max-w-lg overflow-hidden rounded-a border border-a-line-strong bg-a-nav",
+            "relative w-full max-w-md overflow-hidden rounded-a border border-a-line-strong bg-a-nav",
             zoomable ? "cursor-grab active:cursor-grabbing" : "",
           ].join(" ")}
           style={{ aspectRatio: String(IMAGE_ASPECT) }}
@@ -360,6 +357,10 @@ export function ImageUploader({
             onLoad={(e) => {
               const el = e.currentTarget;
               setNatural({ w: el.naturalWidth, h: el.naturalHeight });
+              /* After the zoom row has rendered, so the button stays put:
+                 bring "Save photo" on screen even in a short window. */
+              requestAnimationFrame(() =>
+                saveBtn.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
             }}
             className="pointer-events-none absolute select-none"
             style={{
@@ -418,7 +419,7 @@ export function ImageUploader({
         </p>
 
         <div className="flex flex-wrap gap-2">
-          <button type="submit" disabled={uploading} className={aBtn("primary", "md")}>
+          <button ref={saveBtn} type="submit" disabled={uploading} className={aBtn("primary", "md")}>
             {uploading ? "Uploading…" : imageUrl ? "Replace photo" : "Save photo"}
           </button>
           <button type="button" onClick={clear} disabled={uploading} className={aBtn("quiet", "md")}>
