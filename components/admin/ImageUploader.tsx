@@ -371,7 +371,7 @@ export function ImageUploader({
             /* The padding, approximately as lib/storage draws it (edge colours, blurred). */
             /* eslint-disable-next-line @next/next/no-img-element */
             <img src={preview} alt="" aria-hidden="true" draggable={false}
-              className="pointer-events-none absolute inset-0 size-full scale-125 select-none object-fill blur-2xl" />
+              className="pointer-events-none absolute inset-0 size-full scale-150 select-none object-fill blur-2xl" />
           )}
           {/*
             A plain <img>, not next/image. The source is a blob: URL that exists
