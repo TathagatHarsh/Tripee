@@ -72,6 +72,7 @@ export function CakeGalleryManager({
            control. Passed because the prop exists, and pointed at the real
            action rather than a no-op that would silently do nothing if the
            component ever grew a path to it. */
+        fit
         removeAction={removeCakeGalleryPhoto}
       />
 

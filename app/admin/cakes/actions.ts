@@ -13,7 +13,7 @@ import { SIZES } from "@/lib/catalog";
 import { ProductionSpec } from "@/lib/productionSpec";
 import {
   type Crop, discard, hasImageStore, ImageError, MAX_UPLOAD_BYTES,
-  NO_IMAGE_STORE_MESSAGE, optimize, store,
+  NO_IMAGE_STORE_MESSAGE, optimizeCakePhoto, store,
 } from "@/lib/storage";
 import type { ActionResult } from "@/app/admin/actions";
 
@@ -681,7 +681,7 @@ export async function uploadCakePhoto(
 
   let url: string;
   try {
-    const bytes = await optimize(Buffer.from(await file.arrayBuffer()), cropFrom(form));
+    const bytes = await optimizeCakePhoto(Buffer.from(await file.arrayBuffer()), cropFrom(form));
     /* Stored under `catalog/cakes/<slug>.webp`, which is the prefix
        next.config.ts's remotePattern already allows — so an uploaded cake photo
        renders without touching the image configuration. */
@@ -824,7 +824,7 @@ export async function addCakeGalleryPhoto(
 
   let url: string;
   try {
-    const bytes = await optimize(Buffer.from(await file.arrayBuffer()), cropFrom(form));
+    const bytes = await optimizeCakePhoto(Buffer.from(await file.arrayBuffer()), cropFrom(form));
     url = await store(bytes, "cakes", cake.slug);
   } catch (e) {
     if (e instanceof ImageError) return { ok: false, message: e.message };

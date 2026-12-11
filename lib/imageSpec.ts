@@ -123,3 +123,57 @@ export function pixelBox(crop: Crop, srcW: number, srcH: number) {
 
   return { left, top, width, height };
 }
+
+/**
+ * Cakes sit in square cards (shop, cake page, orders), so their photos are
+ * stored square. Catalogue options and coupons keep IMAGE_ASPECT.
+ */
+export const CAKE_ASPECT = 1;
+
+/**
+ * The whole photo, centred in a square: the default crop for a cake. The short
+ * side runs past the photo's edges (fractions below 0 or above 1); that margin
+ * is filled with a blur of the photo itself. See `padBox`.
+ */
+export function fitCrop(srcW: number, srcH: number): Crop {
+  const a = srcW / srcH;
+  return a >= 1
+    ? { x: 0, y: (1 - a) / 2, width: 1, height: a }
+    : { x: (1 - 1 / a) / 2, y: 0, width: 1 / a, height: 1 };
+}
+
+/**
+ * A cake crop, which may reach past the photo's edges, turned into: the part of
+ * the photo to cut out (`extract`, provably inside the image) and where it lands
+ * on an `out`x`out` canvas (`place`, provably inside the canvas). Null when the
+ * box barely overlaps the photo; the caller falls back to `fitCrop`.
+ *
+ * Untrusted input, like `pixelBox`: every fraction is clamped, NaN becomes 0.
+ */
+export function padBox(crop: Crop, srcW: number, srcH: number, out: number) {
+  const n = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Number(v) || 0));
+  const w = n(crop.width, 0.01, 10) * srcW;
+  const h = n(crop.height, 0.01, 10) * srcH;
+  const left = n(crop.x, -10, 1) * srcW;
+  const top = n(crop.y, -10, 1) * srcH;
+
+  const x0 = Math.max(0, Math.round(left));
+  const y0 = Math.max(0, Math.round(top));
+  const x1 = Math.min(srcW, Math.round(left + w));
+  const y1 = Math.min(srcH, Math.round(top + h));
+  if (x1 - x0 < 16 || y1 - y0 < 16) return null;
+
+  const sx = out / w;
+  const sy = out / h;
+  const pw = Math.max(1, Math.min(out, Math.round((x1 - x0) * sx)));
+  const ph = Math.max(1, Math.min(out, Math.round((y1 - y0) * sy)));
+  return {
+    extract: { left: x0, top: y0, width: x1 - x0, height: y1 - y0 },
+    place: {
+      left: Math.min(out - pw, Math.max(0, Math.round((x0 - left) * sx))),
+      top: Math.min(out - ph, Math.max(0, Math.round((y0 - top) * sy))),
+      width: pw,
+      height: ph,
+    },
+  };
+}
