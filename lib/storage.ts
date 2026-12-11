@@ -1,7 +1,7 @@
 import "server-only";
 import { put } from "@vercel/blob";
 import sharp, { type Sharp, type Metadata } from "sharp";
-import { type Crop, IMAGE_ASPECT, MAX_UPLOAD_BYTES, pixelBox } from "./imageSpec";
+import { type Crop, IMAGE_ASPECT, MAX_UPLOAD_BYTES, fitCrop, padBox, pixelBox } from "./imageSpec";
 
 /*
  * Re-exported so every server caller keeps importing these from here, which is
@@ -84,7 +84,8 @@ export class ImageError extends Error {}
  * Returns WebP bytes at exactly OUT_WIDTH x OUT_HEIGHT, or throws an
  * `ImageError` whose message is safe to show somebody.
  */
-export async function optimize(input: Buffer, crop?: Crop, whole = false): Promise<Buffer> {
+/** Size, format and bomb checks, then EXIF rotation. Shared by every upload path. */
+async function decode(input: Buffer): Promise<{ pipeline: Sharp; srcW: number; srcH: number }> {
   if (input.byteLength === 0) throw new ImageError("That file is empty.");
   if (input.byteLength > MAX_UPLOAD_BYTES) {
     throw new ImageError(
@@ -143,7 +144,13 @@ export async function optimize(input: Buffer, crop?: Crop, whole = false): Promi
   // metadata() describes the input; autoOrient matches the browser's preview.
   const srcW = meta.autoOrient.width;
   const srcH = meta.autoOrient.height;
+  return { pipeline, srcW, srcH };
+}
 
+export async function optimize(input: Buffer, crop?: Crop, whole = false): Promise<Buffer> {
+  const decoded = await decode(input);
+  let pipeline = decoded.pipeline;
+  const { srcW, srcH } = decoded;
   if (crop) {
     const box = pixelBox(crop, srcW, srcH);
     /*
@@ -193,6 +200,38 @@ export async function optimize(input: Buffer, crop?: Crop, whole = false): Promi
   }
 }
 
+
+/** Cake photos: square, 1200px, matching the 1200x1200 studio presets. */
+const CAKE_OUT = 1200;
+
+/**
+ * A cake photo, made square without cutting the cake off.
+ *
+ * The crop (from the admin cropper, or the whole photo when none is sent) may
+ * reach past the photo's edges; that margin is the photo's edge colours,
+ * stretched and blurred, so a tall cake gets soft matching sides instead of
+ * losing its top or bottom. The cropper previews an approximation of it.
+ */
+export async function optimizeCakePhoto(input: Buffer, crop?: Crop): Promise<Buffer> {
+  const { pipeline, srcW, srcH } = await decode(input);
+  const box = (crop && padBox(crop, srcW, srcH, CAKE_OUT)) || padBox(fitCrop(srcW, srcH), srcW, srcH, CAKE_OUT)!;
+  try {
+    const { left, top, width, height } = box.place;
+    const fg = await pipeline.extract(box.extract).resize(width, height, { fit: "fill" }).toBuffer();
+    /* The photo's own edge pixels stretched outwards, then blurred: a studio
+       backdrop or table carries on seamlessly instead of a hard band. */
+    const bg = await sharp(fg)
+      .extend({ top, left, bottom: CAKE_OUT - top - height, right: CAKE_OUT - left - width, extendWith: "copy" })
+      .blur(30)
+      .toBuffer();
+    return await sharp(bg)
+      .composite([{ input: fg, left, top }])
+      .webp({ quality: 82, effort: 5 })
+      .toBuffer();
+  } catch {
+    throw new ImageError("We couldn't process that photo. Try a different one.");
+  }
+}
 
 /** True when a Blob store is wired up. Read before offering an upload control. */
 export function hasImageStore(): boolean {

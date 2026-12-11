@@ -5,7 +5,7 @@ import { useActionState, useCallback, useEffect, useRef, useState } from "react"
 import { removeOptionPhoto, uploadOptionPhoto } from "@/app/admin/actions";
 import type { ActionResult } from "@/app/admin/actions";
 import {
-  ACCEPTED_EXTENSIONS, ACCEPTED_TYPES, IMAGE_ASPECT, MAX_UPLOAD_BYTES,
+  ACCEPTED_EXTENSIONS, ACCEPTED_TYPES, CAKE_ASPECT, IMAGE_ASPECT, MAX_UPLOAD_BYTES,
 } from "@/lib/imageSpec";
 import { shrinkPhoto } from "@/lib/shrinkPhoto";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -82,6 +82,7 @@ export function ImageUploader({
   disabledReason,
   uploadAction = uploadOptionPhoto,
   removeAction = removeOptionPhoto,
+  fit = false,
 }: {
   id: string;
   name: string;
@@ -90,7 +91,11 @@ export function ImageUploader({
   disabledReason: string;
   uploadAction?: PhotoAction;
   removeAction?: PhotoAction;
+  /** Cake photos: a square frame that starts with the whole photo fitted,
+      blur-padded to match lib/storage `optimizeCakePhoto`. */
+  fit?: boolean;
 }) {
+  const aspect = fit ? CAKE_ASPECT : IMAGE_ASPECT;
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   /** Natural size of the chosen file, once the browser has decoded it. */
@@ -249,15 +254,22 @@ export function ImageUploader({
    * photograph and a panorama both start out fully framed rather than one of
    * them starting cropped to nothing.
    */
-  const srcAspect = natural ? natural.w / natural.h : IMAGE_ASPECT;
-  /* Fraction of source width and height the window covers, at this zoom. */
-  const fracW = Math.min(1, (srcAspect >= IMAGE_ASPECT ? IMAGE_ASPECT / srcAspect : 1) / view.zoom);
-  const fracH = Math.min(1, (srcAspect >= IMAGE_ASPECT ? 1 : srcAspect / IMAGE_ASPECT) / view.zoom);
+  const srcAspect = natural ? natural.w / natural.h : aspect;
+  const wide = srcAspect >= aspect;
+  /* Fraction of source width and height the window covers, at this zoom. In
+     `fit` mode zoom 1 is the whole photo ("contain"), so a fraction can pass 1:
+     that axis shows blur padding. Otherwise zoom 1 fills the frame ("cover"). */
+  const fracW = fit
+    ? (wide ? 1 : aspect / srcAspect) / view.zoom
+    : Math.min(1, (wide ? aspect / srcAspect : 1) / view.zoom);
+  const fracH = fit
+    ? (wide ? srcAspect / aspect : 1) / view.zoom
+    : Math.min(1, (wide ? 1 : srcAspect / aspect) / view.zoom);
 
   /* The centre is clamped so the window can never leave the image — half a
-     window's width in from each edge. */
-  const cx = Math.min(1 - fracW / 2, Math.max(fracW / 2, view.cx));
-  const cy = Math.min(1 - fracH / 2, Math.max(fracH / 2, view.cy));
+     window's width in from each edge. A padded axis stays centred. */
+  const cx = fracW >= 1 ? 0.5 : Math.min(1 - fracW / 2, Math.max(fracW / 2, view.cx));
+  const cy = fracH >= 1 ? 0.5 : Math.min(1 - fracH / 2, Math.max(fracH / 2, view.cy));
 
   const crop = {
     x: cx - fracW / 2,
@@ -304,7 +316,7 @@ export function ImageUploader({
   if (!enabled) {
     return (
       <div className="flex flex-col gap-3">
-        <Photo url={imageUrl} name={name} />
+        <Photo url={imageUrl} name={name} aspect={aspect} />
         <Notice tone="warn">{disabledReason}</Notice>
       </div>
     );
@@ -312,7 +324,7 @@ export function ImageUploader({
 
   /* ── cropping a newly chosen file ───────────────────────────────────── */
   if (preview) {
-    const zoomable = !(fracW >= 1 && fracH >= 1);
+    const zoomable = fit || !(fracW >= 1 && fracH >= 1);
 
     return (
       <form
@@ -353,8 +365,14 @@ export function ImageUploader({
             "relative w-full max-w-md overflow-hidden rounded-a border border-a-line-strong bg-a-nav",
             zoomable ? "cursor-grab active:cursor-grabbing" : "",
           ].join(" ")}
-          style={{ aspectRatio: String(IMAGE_ASPECT) }}
+          style={{ aspectRatio: String(aspect) }}
         >
+          {fit && (
+            /* The padding, approximately as lib/storage draws it (edge colours, blurred). */
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img src={preview} alt="" aria-hidden="true" draggable={false}
+              className="pointer-events-none absolute inset-0 size-full scale-125 select-none object-fill blur-2xl" />
+          )}
           {/*
             A plain <img>, not next/image. The source is a blob: URL that exists
             only in this browser for the next few seconds — the optimizer cannot
@@ -407,7 +425,7 @@ export function ImageUploader({
               id={`zoom-${id}`}
               type="range"
               min={1}
-              max={3}
+              max={fit ? 4 : 3}
               step={0.02}
               value={view.zoom}
               onChange={(e) => setView((v) => ({ ...v, zoom: Number(e.target.value) }))}
@@ -424,7 +442,9 @@ export function ImageUploader({
         )}
 
         <p className="text-a-meta leading-relaxed text-a-muted">
-          {zoomable
+          {fit
+            ? "The whole cake is fitted to the square card automatically; any gap is filled with a soft blur of the photo. Zoom in to fill the frame, then drag to reposition. What you see is what customers see."
+            : zoomable
             ? "Drag the photo to reposition it, and zoom to fill the frame. What you see is what customers see."
             : "This photo already fits the frame. Zoom in if you want a closer crop."}
         </p>
@@ -447,7 +467,7 @@ export function ImageUploader({
 
       {imageUrl ? (
         <>
-          <Photo url={imageUrl} name={name} />
+          <Photo url={imageUrl} name={name} aspect={aspect} />
           <div className="flex flex-wrap gap-2">
             <label htmlFor={`photo-${id}`} className={aBtn("secondary", "md", "cursor-pointer")}>
               <Icon name="upload" size={15} />
@@ -573,12 +593,12 @@ export function ImageUploader({
  * makes this fail silently if forgotten: an unconfigured host renders nothing
  * and logs on the server only.
  */
-function Photo({ url, name }: { url: string | null; name: string }) {
+function Photo({ url, name, aspect }: { url: string | null; name: string; aspect: number }) {
   if (!url) {
     return (
       <div
         className="flex items-center justify-center rounded-a border border-a-line bg-a-sunken text-a-ghost"
-        style={{ aspectRatio: String(IMAGE_ASPECT) }}
+        style={{ aspectRatio: String(aspect) }}
       >
         <div className="flex flex-col items-center gap-1.5">
           <Icon name="image" size={22} />
@@ -591,7 +611,7 @@ function Photo({ url, name }: { url: string | null; name: string }) {
   return (
     <div
       className="relative overflow-hidden rounded-a border border-a-line bg-a-sunken"
-      style={{ aspectRatio: String(IMAGE_ASPECT) }}
+      style={{ aspectRatio: String(aspect) }}
     >
       <Image
         src={url}

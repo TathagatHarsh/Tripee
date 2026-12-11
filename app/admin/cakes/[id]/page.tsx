@@ -102,6 +102,7 @@ export default async function EditCakePage({
             enabled={hasImageStore()}
             disabledReason={NO_IMAGE_STORE_MESSAGE}
             uploadAction={uploadCakePhoto}
+            fit
             removeAction={removeCakePhoto}
           />
         </div>
