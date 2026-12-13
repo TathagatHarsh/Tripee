@@ -415,19 +415,46 @@ export async function saveOptionPrice(
   };
 }
 
+/** "5" or "18" or "12.5" in, basis points out. */
+const GstPercent = z
+  .string()
+  .trim()
+  .refine((s) => /^\d+(\.\d{1,2})?$/.test(s), "Use a percentage, like 5.")
+  .transform((s) => Math.round(Number(s) * 100))
+  .refine((bp) => bp <= 10_000, "A tax rate over 100% is not a tax rate.");
+
 const Settings = z.object({
   tierSurchargePaise: RupeeAmount,
   layerSurchargePaise: RupeeAmount,
   messagePipingPaise: RupeeAmount,
   dripPaise: RupeeAmount,
   sugarFreePaise: RupeeAmount,
-  gstBasisPoints: z
-    .string()
-    .trim()
-    .refine((s) => /^\d+(\.\d{1,2})?$/.test(s), "Use a percentage, like 18.")
-    .transform((s) => Math.round(Number(s) * 100))
-    .refine((bp) => bp <= 10_000, "A tax rate over 100% is not a tax rate."),
+  gstBasisPoints: GstPercent,
 });
+
+/**
+ * GST alone, from Settings → Shop. The full charges form above lives on the
+ * builder's pricing page, which is hidden while the builder is off, and GST
+ * applies to every order either way. Orders already placed keep their rate.
+ */
+export async function saveGst(
+  _prev: ActionResult | undefined,
+  form: FormData,
+): Promise<ActionResult> {
+  await requireAdmin();
+  if (!hasDatabase()) return NO_DB;
+
+  const parsed = GstPercent.safeParse(form.get("gst") ?? "");
+  if (!parsed.success) {
+    return { ok: false, message: parsed.error.issues[0]?.message ?? "That didn't save." };
+  }
+
+  await db.pricingSettings.update({ where: { id: "singleton" }, data: { gstBasisPoints: parsed.data } });
+
+  revalidateCatalog();
+  revalidatePath("/admin/settings");
+  return { ok: true, message: `GST is now ${parsed.data / 100}% on new orders.` };
+}
 
 export async function saveSettings(
   _prev: ActionResult | undefined,

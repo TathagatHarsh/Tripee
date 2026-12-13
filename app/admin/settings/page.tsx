@@ -1,8 +1,9 @@
 import { requireAdmin } from "@/lib/auth";
-import { DEFAULT_BAKERY } from "@/lib/catalogDefaults";
+import { DEFAULT_BAKERY, DEFAULT_GST_BASIS_POINTS } from "@/lib/catalogDefaults";
 import { db, hasDatabase, NO_DATABASE_MESSAGE } from "@/lib/db";
 import { Notice, PageHeader } from "@/components/admin/ui";
 import { BakeryForm } from "./BakeryForm";
+import { GstForm } from "./GstForm";
 
 /**
  * Who the bakery is.
@@ -27,14 +28,17 @@ export default async function SettingsAdmin() {
     );
   }
 
-  const row = await db.bakerySettings.findUnique({ where: { id: "singleton" } });
+  const [row, pricing] = await Promise.all([
+    db.bakerySettings.findUnique({ where: { id: "singleton" } }),
+    db.pricingSettings.findUnique({ where: { id: "singleton" }, select: { gstBasisPoints: true } }),
+  ]);
   const bakery = row ?? { ...DEFAULT_BAKERY, orderNotifyEmail: null };
 
   return (
     <div className="flex flex-col gap-8">
       <PageHeader
         title="Bakery"
-        blurb="Name, number and address — what goes on the documents a customer keeps and the kitchen works from. None of it changes a price."
+        blurb="Name, number and address — what goes on the documents a customer keeps and the kitchen works from. Only the GST rate below changes a price."
       />
 
       <BakeryForm
@@ -48,6 +52,8 @@ export default async function SettingsAdmin() {
           orderNotifyEmail: bakery.orderNotifyEmail ?? null,
         }}
       />
+
+      <GstForm percent={(pricing?.gstBasisPoints ?? DEFAULT_GST_BASIS_POINTS) / 100} />
     </div>
   );
 }
