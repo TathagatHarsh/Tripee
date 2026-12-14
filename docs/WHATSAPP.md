@@ -122,6 +122,8 @@ Variables:
 
 - `customer_order_confirmed_v2` (Utility): `Congratulations! 🎉` / blank / `Your order number {{1}} has been confirmed. It will be delivered as per the slot.` / blank / `Thank you for shopping with us. We truly appreciate your support!`
 - `customer_order_delivered_v2` (**Marketing**: Meta rejects it as Utility because of "bake for you again"): `Your order {{1}} has been delivered.` / blank / `Thank you for making us part of your celebration! ❤️` / blank / `We hope you enjoyed your cake.` / blank / `We would love to bake for you again. Whenever you have a special occasion or a cake idea in mind, we're just a message away!` / blank / `*Your Idea. Your Cake. Your Celebration.* 🎂`. As a Marketing template it costs more per send, and WhatsApp may not deliver it to customers who limit marketing messages.
+  - In practice (2026-12-05 to 12-14) Meta dropped 5 of 9 with error 131049. A dropped thank-you no longer raises the admins' "please call" alert (`markDeliveryFailed`): the cake has already arrived.
+  - **Planned replacement, `customer_order_delivered_v3` (Utility):** same image header, body `Your order {{1}} has been delivered. Enjoy your cake! 🎂`. Keep it free of "again", "occasion", offers or slogans, or Meta files it as Marketing again. Once it is Active in WABA 985694517174842, point `customerDeliveredMessage` in `lib/whatsappMessages.ts` at it (and add the name to the `WhatsAppMessage` union in `lib/whatsapp.ts`).
 
 **Deploy note:** both v2 templates must be Active in WABA 985694517174842 before this code ships, or those customer messages fail with 132001.
 

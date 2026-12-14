@@ -73,16 +73,19 @@ export async function whatsappNoBakery(tx: Tx, orderId: string, dedupeKey: strin
  * Meta accepted a message, then reported it undeliverable (131047: outside the 24-hour window,
  * 131026: not on WhatsApp, 131053: the header photo couldn't be fetched). The row is failed, not
  * sent, and when a customer or bakery missed an order's message the admins are asked to call.
+ * Not for the delivered thank-you: the cake has arrived, and as a Marketing template Meta often
+ * drops it (131049: the customer's marketing limit), which used to raise a call alert per order.
  */
 export async function markDeliveryFailed(providerMessageId: string, code: number | undefined): Promise<void> {
   const row = await db.notificationOutbox.findFirst({
     where: { providerMessageId, channel: "whatsapp" },
-    select: { id: true, destination: true, orderId: true, customRequestId: true, order: { select: { ref: true } }, customRequest: { select: { ref: true } } },
+    select: { id: true, destination: true, orderId: true, customRequestId: true, payload: true, order: { select: { ref: true } }, customRequest: { select: { ref: true } } },
   });
   if (!row) return;
   await db.notificationOutbox.update({ where: { id: row.id }, data: { status: "failed", attempts: MAX_ATTEMPTS, lastError: `whatsapp_delivery_failed_${code ?? "unknown"}` } });
   const ref = row.order?.ref ?? row.customRequest?.ref;
   if (!ref || !row.destination || adminNumbers().includes(row.destination)) return;
+  if ((row.payload as { name?: string } | null)?.name?.startsWith("customer_order_delivered")) return;
   await queueWhatsApp(db, {
     orderId: row.orderId, customRequestId: row.customRequestId, kind: "status_changed", to: adminNumbers(), dedupeKey: `wa-failed:${row.id}`,
     message: updateMessage(ref, `a WhatsApp message to +${row.destination} could not be delivered (Meta error ${code ?? "unknown"}). Please call them`),
