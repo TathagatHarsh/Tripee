@@ -5,6 +5,7 @@ import type { OrderStatus, Prisma } from "@prisma/client";
 import { db, hasDatabase, NO_DATABASE_MESSAGE } from "@/lib/db";
 import { formatINR, formatIST, titleCase, inCancelWindow, placedAgo } from "@/lib/format";
 import { dueAt, isClosed, STATUS_LABEL } from "@/lib/orders";
+import { overdueWhere } from "@/lib/orderDueSql";
 import { FilterChips, SearchForm, type Chip } from "@/components/admin/Filters";
 import { DueLabel } from "@/components/admin/OrderTimeline";
 import {
@@ -166,8 +167,7 @@ export default async function AdminOrders({
      */
     const rows = await db.$queryRaw<{ id: string }[]>`
       SELECT id FROM "Order"
-      WHERE status IN ('draft', 'confirmed', 'in_kitchen', 'out_for_delivery')
-        AND COALESCE("dueAt", "requestedFor", COALESCE("confirmedAt", "createdAt") + ("leadHours" * interval '1 hour')) < ${now}
+      WHERE ${overdueWhere(now)}
       ORDER BY "createdAt" DESC
       LIMIT 1000`; // ponytail: newest 1000 overdue ids, ample for open orders; move into the main query if that ever bites.
     where.id = { in: rows.map((r) => r.id) };

@@ -2,6 +2,7 @@ import "server-only";
 import { Prisma, type OrderStatus, type VendorOrderStatus } from "@prisma/client";
 import { db } from "@/lib/db";
 import { dueAt } from "@/lib/orders";
+import { ORDER_DUE } from "@/lib/orderDueSql";
 import {
   attentionFor, byLoad, deliveryCounts, matchesDeliveryState, startOfISTDay,
   type AttentionReason, type DeliveryCounts, type DeliveryDay, type DeliveryState,
@@ -314,9 +315,9 @@ export async function deliverySnapshot(
 ): Promise<DeliverySnapshot> {
   const { from, to } = windowFor(day, now);
 
-  /* The computed due instant, written once so the WHERE and the ORDER BY cannot
-     drift into measuring two different things. */
-  const due = Prisma.sql`COALESCE("dueAt", "requestedFor", COALESCE("confirmedAt", "createdAt") + ("leadHours" * interval '1 hour'))`;
+  /* The shared due instant, so the WHERE and the ORDER BY — and the bell —
+     cannot drift into measuring different things. */
+  const due = ORDER_DUE;
 
   const ids = await db.$queryRaw<{ id: string }[]>`
     SELECT id FROM "Order"
