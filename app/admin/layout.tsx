@@ -8,6 +8,7 @@ import { AdminShell } from "@/components/admin/Shell";
 import { GlobalSearch } from "@/components/admin/Filters";
 import { ToastProvider } from "@/components/admin/Toast";
 import { needsYouCount } from "@/lib/needsYouData";
+import { overdueOrderCount } from "@/lib/orderDueSql";
 import { hasActivePartners } from "./data";
 
 /**
@@ -88,15 +89,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
    * §28 asks that notifications be real backend events and not invented ones.
    * These are counts of rows: orders still at `draft` — which lib/orders calls
    * "Awaiting our call", meaning nobody has rung the customer — and open orders
-   * past the window they were quoted, where the window is the order's own
-   * frozen `leadHours` and not a guess.
-   *
-   * The overdue count cannot be a `count()` with a WHERE clause, because the
-   * comparison is against `createdAt + leadHours * interval`, which is
-   * per-row arithmetic Prisma's query builder cannot express. Raw SQL rather
-   * than pulling every open order into memory to filter it — and nothing a
-   * customer typed is interpolated; the only parameter is a timestamp this file
-   * computed.
+   * past the time they were promised — lib/orderDueSql, the same rule the
+   * Orders list's "Past its window" filter uses, so tapping the bell shows the
+   * orders it counted.
    */
   const [bakery, alerts, partners, needsYou] = await Promise.all([
     getCatalogSnapshot().then((c) => c.bakery.name),
@@ -137,13 +132,10 @@ async function loadAlerts(): Promise<{ awaiting: number; overdue: number }> {
   try {
     const [awaiting, overdue] = await Promise.all([
       db.order.count({ where: { status: "draft" } }),
-      db.$queryRaw<{ n: bigint }[]>`
-        SELECT count(*) AS n FROM "Order"
-        WHERE status IN ('draft', 'confirmed', 'in_kitchen', 'out_for_delivery')
-          AND "createdAt" + ("leadHours" * interval '1 hour') < ${new Date()}`,
+      overdueOrderCount(new Date()),
     ]);
 
-    return { awaiting, overdue: Number(overdue[0]?.n ?? 0) };
+    return { awaiting, overdue };
   } catch (e) {
     /* A bell that cannot be counted is not a reason to fail the page it sits
        on, but it is a reason to say so somewhere an operator will find it. */
